@@ -1,0 +1,288 @@
+{
+  "description": "fABs LostCities | Restart after editing. Changes affect new terrain. TACZ loot follows the installed loot integration settings.",
+  "config": {
+    "files": [
+      {
+        "path": "config/config.json",
+        "title": "fABs LostCities",
+        "restartRequired": true,
+        "sections": [
+          {
+            "title": "World generation",
+            "options": [
+              {
+                "key": "enabled",
+                "label": "Generate cities"
+              },
+              {
+                "key": "profile",
+                "label": "Generation type",
+                "choices": [
+                  {
+                    "value": "default",
+                    "label": "Regular cities"
+                  },
+                  {
+                    "value": "rarecities",
+                    "label": "Rare cities"
+                  },
+                  {
+                    "value": "onlycities",
+                    "label": "Only cities"
+                  },
+                  {
+                    "value": "tallbuildings",
+                    "label": "Tall buildings"
+                  },
+                  {
+                    "value": "safe",
+                    "label": "Safe"
+                  },
+                  {
+                    "value": "nodamage",
+                    "label": "No damage"
+                  },
+                  {
+                    "value": "ancient",
+                    "label": "Ancient"
+                  },
+                  {
+                    "value": "wasteland",
+                    "label": "Wasteland"
+                  },
+                  {
+                    "value": "atlantis",
+                    "label": "Atlantis"
+                  },
+                  {
+                    "value": "floating",
+                    "label": "Floating islands"
+                  },
+                  {
+                    "value": "cavern",
+                    "label": "Cavern"
+                  },
+                  {
+                    "value": "space",
+                    "label": "Space"
+                  },
+                  {
+                    "value": "biosphere",
+                    "label": "Biosphere"
+                  },
+                  {
+                    "value": "biosphere_caves",
+                    "label": "Cavern spheres"
+                  }
+                ]
+              },
+              {
+                "key": "frequency",
+                "label": "City centre chance per chunk (%)",
+                "min": 0,
+                "max": 100,
+                "step": 0.1,
+                "format": "%.1f"
+              },
+              {
+                "key": "minRadius",
+                "label": "Minimum city radius (blocks)",
+                "min": 16,
+                "max": 256,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "maxRadius",
+                "label": "Maximum city radius (blocks)",
+                "min": 16,
+                "max": 256,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "threshold",
+                "label": "City coverage threshold (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "ground",
+                "label": "Street elevation",
+                "min": 40,
+                "max": 140,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "spawnCity",
+                "label": "City at world origin"
+              },
+              {
+                "key": "scattered",
+                "label": "Roadside buildings and wilderness structures"
+              }
+            ]
+          },
+          {
+            "title": "Architecture",
+            "options": [
+              {
+                "key": "building",
+                "label": "Building chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "minFloors",
+                "label": "Minimum floors",
+                "min": 1,
+                "max": 24,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "maxFloors",
+                "label": "Maximum floors",
+                "min": 1,
+                "max": 32,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "cellars",
+                "label": "Maximum basements",
+                "min": 0,
+                "max": 5,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "complexes",
+                "label": "Large complexes (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "parks",
+                "label": "Park chance on open lots (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "streetSpacing",
+                "label": "Blocks between streets (chunks)",
+                "min": 3,
+                "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "highways",
+                "label": "Elevated highways"
+              },
+              {
+                "key": "railways",
+                "label": "Underground railways"
+              },
+              {
+                "key": "stations",
+                "label": "Rail stations"
+              },
+              {
+                "key": "bridges",
+                "label": "Bridges over water"
+              }
+            ]
+          },
+          {
+            "title": "Decay",
+            "options": [
+              {
+                "key": "ruins",
+                "label": "Ruined buildings (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "craters",
+                "label": "Large explosion chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 0.1,
+                "format": "%.1f"
+              },
+              {
+                "key": "miniCraters",
+                "label": "Small explosion chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "debris",
+                "label": "Rubble (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "foliage",
+                "label": "Overgrowth (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              }
+            ]
+          },
+          {
+            "title": "Interiors",
+            "options": [
+              {
+                "key": "loot",
+                "label": "Generate chest loot"
+              },
+              {
+                "key": "emptyBuilding",
+                "label": "Buildings without loot (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "emptyChest",
+                "label": "Empty chests (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "spawners",
+                "label": "Generate monster spawners"
+              },
+              {
+                "key": "lighting",
+                "label": "Interior lighting"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

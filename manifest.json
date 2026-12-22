@@ -1,0 +1,10 @@
+{
+    "name": "${modName}",
+    "entry": "${modFile}",
+    "version": "${modVersion}",
+    "type": "native",
+    "platform": "${modPlatform}",
+    "author": "fABs",
+    "description": "fABs LostCities | Procedural cities, ruins and railways for the Overworld",
+    "modmenu": {"links": {"source": "https://github.com/fABsonSwitch/LostCities"}}
+}

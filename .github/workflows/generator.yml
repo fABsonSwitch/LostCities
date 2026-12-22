@@ -1,0 +1,19 @@
+name: Generator checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  generator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install JSON headers
+        run: sudo apt-get update && sudo apt-get install -y nlohmann-json3-dev
+      - name: Check that the settings match ModMenuBE
+        run: |
+          python3 tools/menu.py
+          git diff --exit-code defaults.json modmenu.json
+      - name: Exercise the native planner and templates
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra tests/check.cpp src/Generation.cpp -o check
+          ./check
