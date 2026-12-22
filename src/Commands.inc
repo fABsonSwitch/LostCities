@@ -80,7 +80,9 @@ static void commands() {
                 }
                 if (op == "stats")
                     return out.success(r->cfg.profile +
-                                       (permitted(origin.getLevel()) ? " | city generation active"
+                                       (origin.getLevel() && expansionLevel.load() == origin.getLevel()
+                                            ? " | existing world, new chunks only"
+                                            : permitted(origin.getLevel()) ? " | city generation active"
                                                                      : " | protected, generation off") +
                                        " | dimension " + std::to_string(cityDimension.load()) + " | chunks " +
                                        std::to_string(generated.load()) + " | loot " +
@@ -179,7 +181,7 @@ static void commands() {
                 auto r = live.load();
                 if (!r)
                     return out.error("LostCities is unavailable");
-                if (!permitted(origin.getLevel()))
+                if (!origin.getLevel() || allowedLevel.load() != origin.getLevel())
                     return out.error("Protected world. LostCities placement is off.");
                 if (!validPart(args.part))
                     return out.error("Use a lowercase part ID with underscores");

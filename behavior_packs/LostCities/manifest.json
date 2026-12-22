@@ -4,10 +4,10 @@
     "name": "fABs LostCities",
     "description": "City and rail dungeon chest loot",
     "uuid": "60f45bff-42ad-4856-a407-4f454ab97ef3",
-    "version": [0, 4, 2],
+    "version": [1, 0, 0],
     "min_engine_version": [1, 26, 60]
   },
   "modules": [
-    {"type":"data","uuid":"82c20efb-8f3b-438d-a6b4-cda26450f594","version":[0,4,2]}
+    {"type":"data","uuid":"82c20efb-8f3b-438d-a6b4-cda26450f594","version":[1,0,0]}
   ]
 }

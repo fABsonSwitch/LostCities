@@ -39,7 +39,8 @@ for name, style in catalog["styles"].items():
 defaults = read("defaults.json")
 settings = read("modmenu.json")["config"]["files"][0]
 options = [row for section in settings["sections"] for row in section["options"]]
-assert len(options) == len(defaults) == 63
+assert len(options) == len(defaults) == 64
+assert defaults["existingWorlds"] is False
 assert {row["key"] for row in options} == set(defaults)
 spawners = next(section for section in settings["sections"] if section["title"] == "Spawners")
 assert {option["key"]: defaults[option["key"]] for option in spawners["options"]} == {

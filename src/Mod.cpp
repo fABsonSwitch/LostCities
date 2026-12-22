@@ -47,7 +47,12 @@ struct Runtime {
 };
 static std::atomic<std::shared_ptr<Runtime const>> live;
 static std::atomic<Level const *> allowedLevel{nullptr};
-static bool permitted(Level const *level) { return level && level == allowedLevel.load(); }
+static std::atomic<Level const *> expansionLevel{nullptr};
+static bool permitted(Level const *level) {
+    return level && (level == allowedLevel.load() || level == expansionLevel.load());
+}
+static std::atomic_uint64_t totalMicros{}, peakMicros{};
+static std::atomic_uint costlyChunks{};
 static std::atomic_uint generated{}, chests{}, spawns{}, missed{};
 static std::atomic_uint panesChecked{}, panesConnected{}, paneErrors{};
 static void commands();
@@ -125,6 +130,9 @@ class Host {
         endTravel();
         log().info("Pane and bar checks={} connected={} failed={}", panesChecked.load(),
                    panesConnected.load(), paneErrors.load());
+        if (auto count = generated.load())
+            log().info("Decorated chunks={} mean_us={} peak_us={} over_10ms={}", count,
+                       totalMicros.load() / count, peakMicros.load(), costlyChunks.load());
         live.store(nullptr);
         log().info("Chunks={} loot tables={} spawners={} missed actors={}", generated.load(), chests.load(),
                    spawns.load(), missed.load());
@@ -266,6 +274,11 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
     if (!r.cfg.enabled || !permitted(&source.getLevel()) || !managed(int(source.getDimensionId()), r.cfg) ||
         source.getLevel().isClientSide())
         return;
+    // Ignore any chunk read from disk, even if the engine resumed an
+    // unfinished population pass on the edge of explored terrain.
+    if (lc.mLoadedFormat->has_value() || lc.mFinalized == LevelChunk::Finalization::Done)
+        return;
+    auto started = std::chrono::steady_clock::now();
     auto c = r.cfg;
     bool nether = int(source.getDimensionId()) == 1;
     if (nether) {
@@ -329,12 +342,28 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
     r.catalog.generate(tile, c, seed, x, z, heights, p);
     if (tile.bottom > tile.top)
         return;
-    std::array<std::unordered_map<string const *, Block const *>, 4> palette;
-    auto resolve = [&](string const *s, int turns = 0) {
-        auto [it, fresh] = palette[turns].try_emplace(s, nullptr);
-        if (fresh)
-            it->second = lookup(*s, turns);
-        return it->second;
+    // Classify each distinct, rotated palette entry just once. Large floors
+    // can reuse the same wall and floor blocks thousands of times.
+    struct Entry {
+        Block const *block = nullptr;
+        bool chest = false, spawner = false, window = false, light = false;
+    };
+    std::array<std::unordered_map<string const *, Entry>, 4> palette;
+    auto resolve = [&](string const *s, int turns = 0) -> Entry const & {
+        auto [it, fresh] = palette[turns].try_emplace(s);
+        auto &entry = it->second;
+        if (fresh) {
+            entry.block = lookup(*s, turns);
+            if (entry.block) {
+                auto const &id = entry.block->getTypeName();
+                entry.chest = id == "minecraft:chest";
+                entry.spawner = id == "minecraft:mob_spawner";
+                entry.window = pane(id);
+                entry.light =
+                    id == "minecraft:glowstone" || id == "minecraft:torch" || id == "minecraft:lantern";
+            }
+        }
+        return entry;
     };
     std::vector<BlockPos> panes;
     const int top = std::min(tile.top, int(source.getMaxHeight()) - 1);
@@ -355,17 +384,12 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                         original == "minecraft:end_portal_frame" || original == "minecraft:end_gateway")
                         continue;
                 }
-                auto block = resolve(s, tile.rotation[(y + 64) * 256 + v * 16 + u]);
-                if (!block)
-                    continue;
-                auto const &id = block->getTypeName();
-                bool container = id == "minecraft:chest", monster = id == "minecraft:mob_spawner";
-                auto mob =
-                    monster ? r.pool.select(hash(seed, pos.x, pos.z, y + 64), s == &hardSpawner) : nullptr;
-                if ((monster && !mob) ||
-                    (!c.lighting &&
-                     (id == "minecraft:glowstone" || id == "minecraft:torch" || id == "minecraft:lantern")))
-                    block = resolve(&air);
+                auto const &entry = resolve(s, tile.rotation[(y + 64) * 256 + v * 16 + u]);
+                auto block = entry.block;
+                auto mob = entry.spawner ? r.pool.select(hash(seed, pos.x, pos.z, y + 64), s == &hardSpawner)
+                                         : nullptr;
+                if ((entry.spawner && !mob) || (!c.lighting && entry.light))
+                    block = resolve(&air).block;
                 if (!block || &old == block)
                     continue;
                 if (!source.setBlock(pos, *block, 0, nullptr, BlockChangeContext{}))
@@ -375,17 +399,26 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                         ++spawns;
                     else {
                         ++missed;
-                        if (auto empty = resolve(&air))
+                        if (auto empty = resolve(&air).block)
                             source.setBlock(pos, *empty, 0, nullptr, BlockChangeContext{});
                     }
                 }
-                if (pane(id))
+                if (entry.window)
                     panes.push_back(pos);
-                if (container &&
+                if (entry.chest &&
                     !assignLoot(source, pos, r, seed, p.key, divFloor(y - c.ground, 6), tile.railDungeon))
                     ++missed;
             }
     connectPanes(source, panes);
+    auto elapsed = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started)
+            .count());
+    totalMicros.fetch_add(elapsed, std::memory_order_relaxed);
+    if (elapsed > 10000)
+        ++costlyChunks;
+    auto peak = peakMicros.load(std::memory_order_relaxed);
+    while (elapsed > peak && !peakMicros.compare_exchange_weak(peak, elapsed, std::memory_order_relaxed)) {
+    }
     if (++generated == 1)
         Host::get().log().info("First city terrain generated at chunk {}, {}", x, z);
 }
@@ -393,6 +426,8 @@ LL_AUTO_TYPE_INSTANCE_HOOK(CityPost, ll::memory::HookPriority::Low, OverworldGen
                            &OverworldGeneratorMultinoise::$decorateWorldGenPostProcess, void,
                            Biome const &biome, LevelChunk &lc, BlockSource &source, Random &random) {
     origin(biome, lc, source, random);
+    if (!allowedLevel.load() && !expansionLevel.load())
+        return;
     if (auto r = live.load()) {
         try {
             decorate(*r, lc, source, biome);
@@ -406,6 +441,8 @@ LL_AUTO_TYPE_INSTANCE_HOOK(NetherCityPost, ll::memory::HookPriority::Low, Nether
                            &NetherGenerator::$decorateWorldGenPostProcess, void, Biome const &biome,
                            LevelChunk &lc, BlockSource &source, Random &random) {
     origin(biome, lc, source, random);
+    if (!allowedLevel.load() && !expansionLevel.load())
+        return;
     if (auto r = live.load(); r && r->cfg.nether) {
         try {
             decorate(*r, lc, source, biome);

@@ -31,7 +31,7 @@ g++ -std=c++20 -O2 tests/templates.cpp -o templates
 ./templates
 ```
 
-The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 63 settings.
+The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 64 settings.
 
 ### Comparing with Fabric
 
@@ -55,7 +55,39 @@ The ruin probe compares cut heights and leaf depths over 221,952 block columns a
 
 These checks isolate planning rules. The probes do not run the Java game, copy its terrain or compare rendered worlds. Default, Large Cities and the other profiles can still produce different final blocks in Bedrock.
 
-## Generation performance
+## Release checks for 1.0.0
+
+The Windows dedicated server ran the packaged server DLL with LeviLamina 26.60.14, seed 276, four chunks of simulation distance and a view distance of six. The existing-world fixture was created with LostCities removed. It contained a 16 × 16 × 16 test structure, a reference copy, a chest holding 51 diamonds and a custom spawn at 5, 69, 5.
+
+| Host setting on restart | New city chunks | Original structure | Marker created |
+| --- | ---: | --- | --- |
+| Existing worlds off | 0 | 4,096 blocks matched | No |
+| Existing worlds on | 734 | 4,096 blocks matched | No |
+| Existing worlds off again | 0 | 4,096 blocks matched | No |
+| Invalid marker with expansion on | 0 | 4,096 blocks matched | No, invalid file preserved |
+
+Each run loaded a distant Overworld area and a Nether area. The placement commands refused to edit the old world. The original chest data and spawn remained intact. Minecraft still ticks the world and saves changes. During one expansion run, a grass block changed to dirt outside the structure. Repeating the expansion with random ticks and mob spawning disabled produced 736 decorated chunks while all 230 original terrain records and the test chest data matched byte for byte.
+
+The host checks the marker once at world startup. Protected worlds skip the city planner. Active generation skips chunks loaded from disk and chunks already finalised. The expansion switch grants no editor placement, custom spawn or separate dimension registration. It applies to every unmarked world on the host until turned off.
+
+### Dedicated server generation time
+
+The mod measures elapsed time inside its decoration pass, including planning and block writes. The following samples cover chunks where it placed terrain. Each row is one run on the test machine. Time spent in Bedrock’s own generation, rendering, networking and other mods is outside the measurement.
+
+| Scenario | Chunks | Mean | Longest |
+| --- | ---: | ---: | ---: |
+| Regular cities, packaged defaults | 101 | 0.805 ms | 3.782 ms |
+| Dense district | 139 | 1.421 ms | 5.977 ms |
+| Dense district after restart | 226 | 1.496 ms | 5.812 ms |
+| Expansion into new chunks | 734 | 1.566 ms | 5.642 ms |
+
+Each chunk caches the block type, rotation and placement rules for each distinct palette entry. The dense district contained the same 163 loot assignments, 448 spawners and 40,919 pane and bar checks before and after caching. Generation timings fluctuate with host load. These samples do not predict client frame rates or multiplayer tick times.
+
+### Portable benchmarks
+
+For 1.0.0, seven runs with the dedicated server closed yielded a median of 0.178 s for the two workers and 0.574 s for template placement. All worker results matched in opposite orders and the template checksum remained `27e69e5a6379a193`.
+
+#### Historical results
 
 The portable Windows benchmark used MSVC x64 with optimisation enabled. Each pair ran seven times, alternating which executable ran first. The dedicated server was also running profile checks on this machine.
 

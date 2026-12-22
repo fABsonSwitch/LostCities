@@ -19,6 +19,7 @@ option("profile","Generation type","default",choices=dict(
     tallbuildings="Tall buildings",safe="Safe",nodamage="No damage",ancient="Ancient",
     wasteland="Wasteland",atlantis="Atlantis",floating="Floating islands",cavern="Cavern",
     space="Space",biosphere="Biosphere",biosphere_caves="Cavern spheres"))
+option("existingWorlds","Generate cities in new chunks on pre-existing worlds",False)
 option("frequency","City centre chance per chunk (%)",1.0,0,100)
 option("minRadius","Minimum city radius (blocks)",50,16,256)
 option("maxRadius","Maximum city radius (blocks)",128,16,256)
@@ -87,7 +88,7 @@ option("allowSkeleton","Allow skeletons",True)
 option("allowSpider","Allow spiders",True)
 option("allowBlaze","Allow blazes",True)
 option("allowWitch","Allow witches (requires Undead Apocalypse)",False)
-menu=dict(description="fABs LostCities | Restart after editing. Only worlds created with this version or newer generate cities. TACZ loot follows the installed loot integration settings.",
+menu=dict(description="fABs LostCities | Restart after editing. Existing worlds are protected by default. The new chunks switch affects all saves on this host. Back up before enabling it.",
           config=dict(files=[dict(path="config/config.json", title="fABs LostCities", restartRequired=True,sections=sections)]))
 for name,obj in [("defaults",defaults),("modmenu",menu)]:
     (root/(name+".json")).write_text(json.dumps(obj,indent=2)+"\n", encoding="utf8")

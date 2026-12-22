@@ -43,6 +43,7 @@ struct SpawnSearch {
 static std::optional<SpawnSearch> search;
 static void clearTravel() {
     allowedLevel.store(nullptr);
+    expansionLevel.store(nullptr);
     search.reset();
     trips.clear();
     cityDimension = -1;
@@ -271,6 +272,7 @@ static void beginTravel() {
         clearTravel();
         generated = chests = spawns = missed = 0;
         panesChecked = panesConnected = paneErrors = 0;
+        totalMicros = peakMicros = costlyChunks = 0;
         try {
             auto runtime = live.load();
             auto level = ll::service::getLevel();
@@ -278,8 +280,14 @@ static void beginTravel() {
                 return;
             bool fresh = level->mConstructedAsNewLevel;
             auto path = level->getLevelStorage().getFullPath().value;
-            if (!cityWorld(fs::u8path(path), fresh)) {
-                Host::get().log().info("World protected. No LostCities marker, new={}", fresh);
+            auto access = worldAccess(fs::u8path(path), fresh, runtime->cfg.existingWorlds);
+            if (access == Access::Protected) {
+                Host::get().log().info("World protected. No valid LostCities marker, new={}", fresh);
+                return;
+            }
+            if (access == Access::NewChunks) {
+                expansionLevel.store(&*level);
+                Host::get().log().info("Existing world: new chunks only. Editor and spawn changes disabled.");
                 return;
             }
             Host::get().log().info("City world verified, new={}", fresh);

@@ -51,6 +51,7 @@ struct Settings {
     int bridgeMax = 12;
     int minRadius, maxRadius, threshold, emptyChest, emptyBuilding, radius, ground, building, low, high,
         cellars, complexes, parks, spacing, ruins, debris, foliage;
+    bool existingWorlds = false;
     bool enabled, origin, scattered, highways, railways, stations, bridges, loot, spawners, lighting;
     float biomeFactor = 1.0f;
     bool shoreBiome = false, deepOcean = false;
@@ -62,6 +63,7 @@ struct Settings {
         };
         profile = j.at("profile");
         enabled = j.at("enabled");
+        existingWorlds = j.value("existingWorlds", false);
         nether = j.value("nether", false);
         dimension = j.value("dimension", false);
         dimensionOnly = dimension && j.value("dimensionOnly", false);

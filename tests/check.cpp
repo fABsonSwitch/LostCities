@@ -19,6 +19,12 @@ int main() try {
     auto defaults = Json::parse(std::ifstream("defaults.json"));
     auto menu = Json::parse(std::ifstream("modmenu.json"));
     Settings cfg(defaults);
+    assert(!cfg.existingWorlds);
+    auto old = defaults;
+    old.erase("existingWorlds");
+    assert(!Settings(old).existingWorlds);
+    old["existingWorlds"] = true;
+    assert(Settings(old).existingWorlds);
     assert(cfg.emptyChest == 0 && cfg.emptyBuilding == 0 && cfg.loot);
     {
         namespace fs = std::filesystem;
@@ -28,13 +34,22 @@ int main() try {
         if (!fs::create_directory(tmp))
             throw std::runtime_error("Test directory already exists");
         auto marker = tmp / "fabs-lostcities.world";
+        auto cityWorld = [](const fs::path &p, bool fresh) {
+            return worldAccess(p, fresh, false) == Access::City;
+        };
+        assert(worldAccess(tmp, false, true) == Access::Protected);
         assert(!cityWorld(tmp, true));
         fs::create_directory(tmp / "db");
         assert(!cityWorld(tmp, false));
+        assert(worldAccess(tmp, false, false) == Access::Protected);
+        assert(worldAccess(tmp, false, true) == Access::NewChunks);
+        assert(worldAccess(tmp, false, false) == Access::Protected);
         assert(!fs::exists(marker));
         assert(cityWorld(tmp, true));
         assert(cityWorld(tmp, false) && !cityWorld(tmp / "db", false));
+        assert(worldAccess(tmp, false, true) == Access::City);
         std::ofstream(marker) << "invalid";
+        assert(worldAccess(tmp, false, true) == Access::Protected);
         assert(!cityWorld(tmp, false) && !cityWorld(tmp, true));
         fs::remove(marker);
         fs::remove(tmp / "db");

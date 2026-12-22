@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "profile": "default",
+  "existingWorlds": false,
   "frequency": 1.0,
   "minRadius": 50,
   "maxRadius": 128,

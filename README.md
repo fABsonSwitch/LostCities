@@ -2,19 +2,41 @@
   <img src="icon.png" width="192" height="192" alt="The Lost Cities by McJty">
 </p>
 
-<h1 align="center">fABs LostCities</h1>
-<p align="center">A native city generator for Minecraft Bedrock on Windows</p>
+<h1 align="center">fABs Lost Cities</h1>
+<p align="center">Procedural cities, railways and ruins for Minecraft Bedrock on Windows</p>
 <p align="center">
+  <a href="https://github.com/fABsonSwitch/LostCities/releases/latest"><img src="https://img.shields.io/github/v/release/fABsonSwitch/LostCities?label=download" alt="Latest release"></a>
   <a href="https://github.com/fABsonSwitch/LostCities/actions/workflows/generator.yml"><img alt="Generator checks" src="https://github.com/fABsonSwitch/LostCities/actions/workflows/generator.yml/badge.svg"></a>
   <img alt="LeviLamina 26.60.14" src="https://img.shields.io/badge/LeviLamina-26.60.14-38556a">
   <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-44765c">
 </p>
 
-Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
+Follow a highway into an abandoned district, search the upper floors for supplies, then take the stairs down to the rail network. **fABs Lost Cities** brings McJty’s original building plans to Bedrock with 15 generation profiles, from scattered towns to a flooded skyline.
 
-**0.4.2 · In development**
+## Download v1.0.0
 
-The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
+| Where you play | Windows x64 | Install location |
+| --- | --- | --- |
+| Single-player or a locally hosted world | [Client ZIP](https://github.com/fABsonSwitch/LostCities/releases/download/v1.0.0/fABs-LostCities-Client-x64-Windows.zip) | Your LeviLauncher instance |
+| Dedicated server | [Server ZIP](https://github.com/fABsonSwitch/LostCities/releases/download/v1.0.0/fABs-LostCities-Server-x64-Windows.zip) | Your Bedrock server |
+
+1. Close the game or server. Use **LeviLamina 26.60.14** on Windows x64.
+2. Extract the matching ZIP into the host’s `mods` folder. Check that `mods/LostCities/LostCities.dll` exists. Keep your existing `config` folder when updating.
+3. Start the host and create a world. **Regular cities** is the default. Run `/lostcities stats` with operator permissions to check the generation mode.
+
+## Existing worlds
+
+**Existing saves are protected by default.** The host uses `fabs-lostcities.world` to recognise worlds created with city generation enabled. Keep this file with your backups. An invalid marker disables generation as a precaution.
+
+To explore cities beyond an existing map, back up the save and open **ModMenuBE → LostCities → World generation → Generate cities in new chunks on pre-existing worlds**. Restart the host. Dedicated servers use `"existingWorlds": true` in `mods/LostCities/config/config.json`.
+
+| Status in `/lostcities stats` | What happens |
+| --- | --- |
+| `protected, generation off` | Existing terrain and unexplored areas receive no Lost Cities generation. |
+| `existing world, new chunks only` | Only newly generated chunks are eligible. Spawn changes, editor placement and separate dimension registration stay disabled. |
+| `city generation active` | A recognised city world continues generating cities as you explore. |
+
+The switch applies to **all unmarked saves on the host**. Turn it off and restart before opening another save you want to keep untouched. Switching it off stops future expansion and preserves cities already generated. Roads and terrain may meet abruptly at the edge of the old map. This update does not repair terrain or restock chests from older builds.
 
 ## World generation
 
@@ -30,12 +52,6 @@ Choose **ModMenuBE → LostCities → World generation → Generation type** bef
 | Wasteland · Atlantis | Sandstone surface or flooded districts |
 | Floating islands · Cavern | Experimental terrain carving |
 | Space · Biosphere · Cavern spheres | Experimental glass enclosures |
-
-**World compatibility**
-
-**New worlds only from 0.4.2.** Create the world with LostCities enabled. The host writes `fabs-lostcities.world` in that save and checks it every time the world opens. Keep the marker with your backups. If the marker is missing or invalid on an existing save, LostCities leaves it alone, including unexplored terrain. This also protects worlds from earlier development builds. The update does not undo previous changes or refill old chests.
-
-Run `/lostcities stats` to check for **city generation active** or **protected, generation off**. Install the update before opening a valued save. Older builds lack this safeguard.
 
 Settings are shared across eligible worlds in the same installation. They apply as new terrain generates. Changing profiles mid-world can leave visible borders. The experimental terrain profiles can remove extensive areas of terrain.
 
@@ -88,7 +104,7 @@ The default profile assigns a loot table to every city chest. The two settings f
 
 City chests use deferred Bedrock loot tables. The optional `tacz_loot_integration` companion can process them through its standard chest path when TACZ and vanilla chest loot are enabled. Set weapon and ammo probabilities in the companion. LostCities never rolls a second gun reward. Without the companion, the same chests use Bedrock loot. The included behaviour pack supplies the city and rail dungeon tables. Weapon drops with the client companion still need verification.
 
-## Development
+## Testing and support
 
 See [Building and verification](DEVELOPMENT.md) for the toolchain, tests and current limitations. The [issue tracker](https://github.com/fABsonSwitch/LostCities/issues) is open for reproducible generation problems. Include the world seed, coordinates, profile and exact game build.
 
