@@ -106,7 +106,11 @@ static bool advanceSpawn(Level &level) {
                 bool wild = r->cfg.spawnMode == "wilderness";
                 if (wild)
                     pos.y = std::min(317, region.getHeightmapPos(pos).y);
-                for (int h = 0; h < (wild ? 6 : 1); ++h, --pos.y) {
+                for (int h = 0; h < (wild ? 6 : 9); ++h) {
+                    if (!wild)
+                        pos.y = r->cfg.baseY + h * 6;
+                    else if (h)
+                        --pos.y;
                     if (!safeFloor(region, pos))
                         continue;
                     level.setDefaultSpawn(BlockPos(pos.x, pos.y + 1, pos.z));

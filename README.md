@@ -12,7 +12,7 @@
 
 Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
 
-**0.2.0 · In development**
+**0.3.0 · In development**
 
 The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
 
@@ -23,12 +23,17 @@ Choose **ModMenuBE → LostCities → World generation → Generation type** bef
 | Profile | Landscape |
 | --- | --- |
 | **Regular cities** · default | City districts mixed with wilderness |
+| Large cities | Broad, connected districts with lower buildings at the outskirts |
 | Rare cities · Only cities | Sparse settlements or continuous urban development |
 | Tall buildings · No damage | Taller skylines or intact structures |
 | Safe · Ancient | Lit buildings without spawners or chest loot, or heavily overgrown ruins |
 | Wasteland · Atlantis | Sandstone surface or flooded districts |
 | Floating islands · Cavern | Experimental terrain carving |
 | Space · Biosphere · Cavern spheres | Experimental glass enclosures |
+
+**World compatibility**
+
+Version 0.3 changes street, highway and rail placement. Old chunks keep their previous layout, so roads may stop at the edge of explored terrain. Use a fresh world or a backup for development builds.
 
 Settings are shared across worlds in the same installation. They apply as new terrain generates. Changing profiles mid-world can leave visible borders. The experimental terrain profiles can remove extensive areas of terrain.
 
@@ -38,7 +43,7 @@ Settings are shared across worlds in the same installation. They apply as new te
 | --- | ---: |
 | City centre chance per chunk | 1% |
 | City radius bounds | 50–128 blocks |
-| Street elevation | Y 71 |
+| Base street elevation | Y 71 |
 | Building chance on ordinary lots | 30% |
 | Maximum basement levels | 3 |
 | Ruin chance | 5% |
@@ -47,6 +52,8 @@ Settings are shared across worlds in the same installation. They apply as new te
 The [settings file](defaults.json) lists every default. **City at world origin** forces a centre at chunk 0, 0. **New world spawn** separately requests a street, a building or the wilderness. The search checks for a solid floor and two clear blocks. It keeps the original spawn if the requested terrain is unavailable. Existing saves keep their spawn.
 
 ## Railways and districts
+
+The street grid has primary routes, secondary streets and short side roads. The intercity planner connects regional hubs and routes highways around railway corridors. Higher districts rise in six-block steps. The host can adjust the street spacing, road density, rail spacing and surface stations in ModMenuBE.
 
 City blocks can contain houses, high-rises, shopping centres, libraries and parks. Elevated highways cross the street grid. Railway lines use the original junction, platform and slope templates. Underground stations have stairs to street level. Bridges, rail dungeons, roadside buildings and scattered wilderness structures use separate placement rules.
 
@@ -58,7 +65,7 @@ The experimental crossing uses a bed over two diamond blocks. Place a skull or h
 
 ## Operator tools
 
-Use `/lostcities help` for the complete command list. `/lostcities locate` finds a planned city centre. `/lostcities map` shows the nearby layout and `/lostcities stats` reports activity since startup. The [editor notes](DEVELOPMENT.md#editor) cover template export and placement.
+Use `/lostcities help` for the complete command list. `/lostcities audit` checks block mappings against the running game. `/lostcities locate` finds a planned city centre. `/lostcities map` shows the nearby layout and `/lostcities stats` reports activity since startup. The [editor notes](DEVELOPMENT.md#editor) cover template export and placement.
 
 ## TACZ loot
 

@@ -39,7 +39,7 @@ for name, style in catalog["styles"].items():
 defaults = read("defaults.json")
 settings = read("modmenu.json")["config"]["files"][0]
 options = [row for section in settings["sections"] for row in section["options"]]
-assert len(options) == len(defaults) == 42
+assert len(options) == len(defaults) == 57
 assert {row["key"] for row in options} == set(defaults)
 assert defaults["profile"] == "default" and defaults["enabled"]
 for row in options:
@@ -48,7 +48,7 @@ for row in options:
         choices = [choice["value"] for choice in row["choices"]]
         assert value in choices and len(choices) == len(set(choices))
         if row["key"] == "profile":
-            assert len(choices) == 14
+            assert len(choices) == 15
     if "min" in row:
         assert row["min"] <= value <= row["max"]
 
@@ -65,4 +65,13 @@ for table in ("city", "rail_dungeon"):
             assert item["type"] == "item" and item["name"].startswith("minecraft:")
             assert item.get("weight", 1) > 0 and "modifier" not in item
             assert all(fn["function"] == "set_count" for fn in item["functions"])
+
+
+
+city = read(pack / "loot_tables/chests/fabs_lostcities/city.json")
+swords = [item for pool in city["pools"] for item in pool["entries"] if item["name"] == "minecraft:diamond_sword"]
+assert len(swords) == 1 and swords[0]["weight"] == 2
+assert swords[0]["functions"] == [{"function": "set_count", "count": {"min": 0, "max": 1}}]
+assert any(row["value"] == "minecraft:chests/village/village_weaponsmith"
+           for row in catalog["conditions"]["chestloot"]["values"])
 print("Catalog, settings and both Bedrock loot tables passed")

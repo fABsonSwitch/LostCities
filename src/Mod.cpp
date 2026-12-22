@@ -30,6 +30,7 @@
 #include <mc/server/commands/CommandPermissionLevel.h>
 #include <mc/world/level/dimension/Dimension.h>
 #include <chrono>
+#include <set>
 
 namespace lost {
 namespace fs = std::filesystem;
@@ -91,9 +92,11 @@ class Host {
         return true;
     }
 };
-static Block const *lookup(string raw, int turns) {
+static Block const *lookup(string raw, int turns, bool strict = false) {
     if (raw.starts_with("minecraft:"))
         raw.erase(0, 10);
+    if (raw == "red_sandstone@2")
+        raw = "smooth_red_sandstone";
     if (auto sep = raw.find('@'); sep != string::npos) {
         auto metadata = std::stoi(raw.substr(sep + 1));
         if (auto state = Block::tryGetFromRegistry(HashedString("minecraft:" + raw.substr(0, sep)),
@@ -103,6 +106,8 @@ static Block const *lookup(string raw, int turns) {
     }
     auto name = raw.substr(0, raw.find('['));
     static std::map<string, string> const aliases = {{"bricks", "brick_block"},
+                                                     {"oak_pressure_plate", "wooden_pressure_plate"},
+                                                     {"red_nether_bricks", "red_nether_brick"},
                                                      {"powered_rail", "golden_rail"},
                                                      {"spawner", "mob_spawner"},
                                                      {"potted_cactus", "flower_pot"},
@@ -110,20 +115,25 @@ static Block const *lookup(string raw, int turns) {
                                                      {"redstone_wall_torch", "redstone_torch"},
                                                      {"cobweb", "web"},
                                                      {"infested_stone_bricks", "stone_bricks"},
-                                                     {"stone_stairs", "cobblestone_stairs"},
+                                                     {"stone_stairs", "normal_stone_stairs"},
                                                      {"quartz_bricks", "quartz_block"},
                                                      {"diorite_wall", "cobblestone_wall"}};
     if (auto it = aliases.find(name); it != aliases.end())
         name = it->second;
     if (raw.find("type=double") != string::npos)
-        name = "smooth_stone";
+        name = name == "red_sandstone_slab" ? "red_sandstone" : "smooth_stone";
     HashedString id("minecraft:" + name);
     ushort meta = static_cast<ushort>(stateData(name, raw, turns));
-    if (meta)
+    if (meta || name == "rail" || name == "golden_rail" || name.ends_with("_stairs")) {
         if (auto v = Block::tryGetFromRegistry(id, meta))
             return &*v;
+        if (strict)
+            return nullptr;
+    }
     if (auto v = Block::tryGetFromRegistry(id))
         return &*v;
+    if (strict)
+        return nullptr;
     if (auto v = Block::tryGetFromRegistry(HashedString("minecraft:stone")))
         return &*v;
     return nullptr;
@@ -138,13 +148,18 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
     auto c = r.cfg;
     bool nether = int(source.getDimensionId()) == 1;
     if (nether) {
-        c.ground = 48;
+        c.baseY = c.ground = 48;
+        c.terrainLevels = false;
+        c.allowWater = false;
+        c.dimensionKey = dimensionSalt("minecraft:the_nether");
         c.high = std::min(c.high, 8);
         c.low = std::min(c.low, c.high);
         c.cellars = std::min(c.cellars, 2);
         c.scattered = c.flood = c.spheres = c.floating = c.cave = c.desert = c.monorail = false;
         c.bridges = false;
     }
+    if (int(source.getDimensionId()) > 2)
+        c.dimensionKey = dimensionSalt("lostcities:lostcity");
     int x = lc.mPosition->x, z = lc.mPosition->z;
     Key seed = source.getLevel().getSeed();
     auto const &biomeName = biome.mHash->getString();
@@ -158,14 +173,25 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
     bool wild = !p.city && !p.highX && !p.highZ && !p.railX && !p.railZ && !c.cave && !c.floating &&
                 !c.spheres && !c.desert && !c.flood;
     if (wild && !(c.bridges && (p.primaryX || p.primaryZ)) &&
-        !(c.railways && mod(z + 1, c.railXSpacing) == 0 && p.key % 10 == 0) &&
-        (!c.scattered || (!r.catalog.scatter(seed, x, z).candidate && p.dz != 1)))
+        !(c.railways && mod(z + 2, c.railZSpacing) == 0 && p.key % 100 < c.dungeonChance) &&
+        (!c.scattered ||
+         (!r.catalog.scatter(seed, x, z).candidate && (mod(x, 16) > 2 || highwayAt(c, seed, x, z - 1) != 1))))
         return;
     std::array<int, 256> heights;
     for (int i = 0; i < 256; i++)
         heights[i] = nether ? 106 : source.getHeightmapPos(BlockPos(x * 16 + i % 16, 0, z * 16 + i / 16)).y;
+    if (p.city) {
+        c.border = c.large && p.density < .4f;
+        int elevation = heights[136];
+        if (!nether && !c.spheres && !c.floating && !c.cave && !c.origin &&
+            (elevation < 50 || elevation > 150))
+            p.city = false;
+        if (p.city && !p.railX && !p.railZ && !p.highX && !p.highZ) {
+            c.level = c.terrainLevel(elevation);
+            c.ground = c.baseY + 6 * c.level;
+        }
+    }
     Tile tile;
-
     r.catalog.generate(tile, c, seed, x, z, heights, p);
     if (tile.bottom > tile.top)
         return;

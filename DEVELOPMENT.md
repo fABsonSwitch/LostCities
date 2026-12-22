@@ -11,9 +11,10 @@ python tools/package.py client
 xmake f -P . -a x64 -m release -p windows --target_type=server -y
 xmake -P . -y
 python tools/package.py server
+python tests/packages.py
 ```
 
-Package each target before configuring the next one. Both use the same build directory. The packaging script selects the DLL, manifest, settings, catalog, behaviour pack, attribution and original icon by name. It checks those bytes inside the ZIP.
+Package each target before configuring the next one. Both use the same build directory. The packaging script selects the DLL, manifest, settings, catalog, behaviour pack, attribution and original icon by name. It checks those bytes inside the ZIP. The paired package check also confirms that both archives carry the same resources and distinct x64 DLLs. With `dumpbin` on the path, supply `--client-loader` and `--server-loader` pointing to the corresponding LeviLamina DLLs to compare the imports and exports.
 
 The checked-in catalog is ready to build. To regenerate it from the corresponding Fabric file, run `python tools/import.py path/to/lostcities-fabric-26.4-26.4-13.0.1-fabric.jar`.
 
@@ -26,7 +27,27 @@ g++ -std=c++20 -O2 tests/check.cpp src/Generation.cpp -o check
 ./check
 ```
 
-The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 686 sample chunks twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 42 settings.
+The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 57 settings.
+
+### Comparing with Fabric
+
+The reference checks use a trusted local copy of the Fabric JAR and a JDK that can read Java 25 class files. The JAR is excluded from both the repository and the Windows packages.
+
+```sh
+python tests/reference.py path/to/lostcities-fabric-26.4-26.4-13.0.1-fabric.jar
+```
+
+The two Java probes and the C++ test visit all coordinates from −96 through 96 on both axes with seeds 276, −79 and 1234567890. The probes fold the results into independent 64-bit checksums. All five comparisons matched over 111,747 coordinates.
+
+| Comparison | Reference input |
+| --- | --- |
+| Street class | The supplied hierarchical planner with the default street settings |
+| Large Cities density | The supplied rarity map with legacy random and floor test doubles |
+| Building random sequence | The first bounded draw from the supplied QualityRandom for each lot |
+| Large and small explosion origins | Java Random calls from DamageArea at city level zero, before city filtering |
+| Intercity highway axes | The supplied intercity planner using an unmodified city potential and level zero |
+
+These checks isolate planning rules. The probes do not run the Java game, copy its terrain or compare rendered worlds. Default, Large Cities and the other profiles can still produce different final blocks in Bedrock.
 
 ## Dedicated server verification
 
@@ -45,6 +66,8 @@ stop
 
 Require a clean shutdown, positive chunk count and zero missing block actors. The Safe profile should have zero loot assignments and spawners. The shutdown counters include terrain generated outside the requested area.
 
+A separate world with the shipped defaults and the same seed located a planned city at X −104, Z −40. Loading that area and running `execute positioned -104 72 -40 run lostcities debug` classified chunk (-7, -3) as a city. The run processed 196 chunks, assigned 37 loot tables and configured 132 spawners.
+
 ### Three-dimension fixture
 
 Use a new world with the following overrides and MoreDimensions 0.16.0. These deliberately dense settings exercise chest and spawner setup.
@@ -57,26 +80,29 @@ Use a new world with the following overrides and MoreDimensions 0.16.0. These de
 }
 ```
 
-Load the Overworld area above and add the two areas below. Wait for the chunks before running the block and loot checks.
+Load the Overworld area above and add the three rail test areas below. Wait for the chunks before running the block and loot checks.
 
 ```text
-execute in nether run tickingarea add circle 8 50 8 2 ncheck
-execute in lostcities:lostcity run tickingarea add circle 8 72 8 2 special
-execute in nether run testforblock 8 31 5 rail
-execute in lostcities:lostcity run testforblock 8 54 5 rail
-testforblock 8 54 5 rail
-testforblock 1 54 7 golden_rail
-testforblock 8 54 15 rail
+lostcities audit
+tickingarea add circle 232 72 152 2 railverify
+execute in nether run tickingarea add circle 232 50 152 2 ncheck
+execute in lostcities:lostcity run tickingarea add circle 232 72 152 2 special
+execute in nether run testforblock 232 31 149 rail
+execute in lostcities:lostcity run testforblock 232 54 149 rail
+testforblock 232 54 149 rail
+testforblock 225 54 151 golden_rail
+testforblock 232 54 159 rail
 loot spawn 20 90 20 loot "chests/fabs_lostcities/city"
 loot spawn 20 90 20 loot "chests/fabs_lostcities/rail_dungeon"
 setblock 24 72 24 diamond_block
 execute in nether run tickingarea remove ncheck
 execute in lostcities:lostcity run tickingarea remove special
+tickingarea remove railverify
 tickingarea remove citycheck
 stop
 ```
 
-The fresh run selected a spawn at (-8, 72, -8). It processed 342 chunks, assigned 329 deferred loot tables and configured 842 spawners with no missing actors. Both loot commands produced items. On restart, load the Overworld area again and run `testforblock 24 72 24 diamond_block`. The marker should survive and spawn selection should be skipped.
+The fresh run selected a spawn at (-8, 72, -8). It processed 428 chunks, assigned 334 deferred loot tables and configured 1,027 spawners with no missing actors. Both loot commands produced items. On restart, load the Overworld area again and run `testforblock 24 72 24 diamond_block`. The marker should survive and spawn selection should be skipped.
 
 ## Editor
 
@@ -91,7 +117,7 @@ The native run placed a six-layer export, verified a block within it and placed 
 
 ## Compatibility boundaries
 
-- The Java centre and radius fixtures match. Bedrock terrain, biome classification, route planning, station spacing, district height, damage and scattered structures can differ on the same seed. A template passing the interpreter test does not guarantee natural placement in every profile.
-- The port maps common facing, slope, door, stair and rail states. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
+- Bedrock terrain, biome classification and height samples can change city boundaries, district heights and the final appearance of roads. Station extensions, rare-city rail endings, building connections, ruins, scattered structures, sphere terrain and per-block damage remain approximations. A template passing the interpreter test does not guarantee natural placement in every profile.
+- The live registry resolved all 155 catalog entries in four rotations. That checks availability after translation. It does not confirm visual equivalence, block updates or interaction. For example, the potted cactus uses a Bedrock flower pot. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
 - The client and server builds export both the mod entry point and the LeviLamina memory operator marker. All 41 imported LeviLamina symbols resolved on each target. These checks cannot establish client stability.
 - ModMenuBE interaction, actual player arrival, bed travel, spawner behaviour with players nearby, TACZ drops, multiplayer exploration and long-running performance remain unverified. The dedicated server checks do not measure client frame times or show visual terrain seams.

@@ -23,6 +23,10 @@
                     "label": "Regular cities"
                   },
                   {
+                    "value": "largecities",
+                    "label": "Large cities"
+                  },
+                  {
                     "value": "rarecities",
                     "label": "Rare cities"
                   },
@@ -229,8 +233,41 @@
                 "format": "%.0f"
               },
               {
+                "key": "terrainLevels",
+                "label": "Raise districts with the terrain"
+              },
+              {
+                "key": "doors",
+                "label": "Doorway chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "fronts",
+                "label": "Building front chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "fountains",
+                "label": "Fountain chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              }
+            ]
+          },
+          {
+            "title": "Street grid",
+            "options": [
+              {
                 "key": "streetSpacing",
-                "label": "Blocks between streets (chunks)",
+                "label": "Minimum road separation (chunks)",
                 "min": 3,
                 "max": 8,
                 "step": 1,
@@ -238,9 +275,81 @@
               },
               {
                 "key": "primarySpacing",
-                "label": "Primary street spacing (chunks)",
-                "min": 4,
+                "label": "Primary spacing on X (chunks)",
+                "min": 8,
                 "max": 32,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "primarySpacingZ",
+                "label": "Primary spacing on Z (chunks)",
+                "min": 8,
+                "max": 32,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "primaryForceEvery",
+                "label": "Force every Nth primary road",
+                "min": 1,
+                "max": 16,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "secondaryMinX",
+                "label": "Minimum secondary roads on X",
+                "min": 0,
+                "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "secondaryMaxX",
+                "label": "Maximum secondary roads on X",
+                "min": 0,
+                "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "secondaryMinZ",
+                "label": "Minimum secondary roads on Z",
+                "min": 0,
+                "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "secondaryMaxZ",
+                "label": "Maximum secondary roads on Z",
+                "min": 0,
+                "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "roadEdge",
+                "label": "Minimum distance to grid edge",
+                "min": 2,
+                "max": 12,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "shortMin",
+                "label": "Minimum side street length",
+                "min": 1,
+                "max": 12,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "shortMax",
+                "label": "Maximum side street length",
+                "min": 1,
+                "max": 16,
                 "step": 1,
                 "format": "%.0f"
               },
@@ -267,6 +376,23 @@
                 "max": 24,
                 "step": 1,
                 "format": "%.0f"
+              }
+            ]
+          },
+          {
+            "title": "Transport",
+            "options": [
+              {
+                "key": "dungeons",
+                "label": "Rail dungeon chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "surfaceStations",
+                "label": "Surface stations"
               },
               {
                 "key": "railXSpacing",

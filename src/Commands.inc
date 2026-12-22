@@ -43,16 +43,40 @@ static void exportVolume(BlockSource &region, BlockPos pos, int height, fs::path
 static void commands() {
     auto &cmd = ll::command::CommandRegistrar::getServerInstance().getOrCreateCommand(
         "lostcities", "LostCities generation and editor", CommandPermissionLevel::GameDirectors);
-    for (string op : {"stats", "map", "locate", "debug", "listparts", "palette", "saveprofile", "help"}) {
+    for (string op :
+         {"stats", "audit", "map", "locate", "debug", "listparts", "palette", "saveprofile", "help"}) {
         cmd.overload().text(op).execute([op](CommandOrigin const &origin, CommandOutput &out) {
             auto r = live.load();
             if (!r)
                 return out.error("LostCities is unavailable");
             try {
                 if (op == "help")
-                    return out.success("stats | debug | locate | map | palette | listparts | saveprofile | "
-                                       "locatepart <part> | exportpart <part> | createpart <part> | "
-                                       "createbuilding <part> | editpart <part> | resumeedit | update");
+                    return out.success(
+                        "stats | audit | debug | locate | map | palette | listparts | saveprofile | "
+                        "locatepart <part> | exportpart <part> | createpart <part> | "
+                        "createbuilding <part> | editpart <part> | resumeedit | update");
+                if (op == "audit") {
+                    std::set<string> states;
+                    auto visit = [&](auto &&self, Json const &obj) -> void {
+                        if (obj.is_object() && obj.contains("block") && obj.at("block").is_string())
+                            states.insert(obj.at("block").get<string>());
+                        if (obj.is_structured())
+                            for (auto const &child : obj)
+                                self(self, child);
+                    };
+                    visit(visit, r->catalog.data);
+                    size_t missing = 0;
+                    for (auto const &id : states)
+                        for (int turn = 0; turn < 4; turn++) {
+                            if (!lookup(id, turn, true)) {
+                                Host::get().log().warn("Unresolved block {} rotation {}", id, turn);
+                                ++missing;
+                            }
+                        }
+                    return out.success("Checked " + std::to_string(states.size()) +
+                                       " catalog states in four rotations. Unresolved " +
+                                       std::to_string(missing));
+                }
                 if (op == "stats")
                     return out.success(
                         r->cfg.profile + " | dimension " + std::to_string(cityDimension.load()) +
@@ -88,7 +112,12 @@ static void commands() {
                 auto pos = origin.getBlockPosition();
                 int x = divFloor(pos.x, 16), z = divFloor(pos.z, 16);
                 auto seed = level->getSeed();
-                auto plan = [&](int dx, int dz) { return Plan(r->cfg, seed, x + dx, z + dz); };
+                auto settings = r->cfg;
+                if (int(dim->getDimensionId()) == 1)
+                    settings.dimensionKey = dimensionSalt("minecraft:the_nether");
+                if (int(dim->getDimensionId()) > 2)
+                    settings.dimensionKey = dimensionSalt("lostcities:lostcity");
+                auto plan = [&](int dx, int dz) { return Plan(settings, seed, x + dx, z + dz); };
                 if (op == "map") {
                     string map = "Planned terrain   # city  + street  = highway  @ here";
                     for (int v = -7; v <= 7; v++) {
@@ -112,6 +141,8 @@ static void commands() {
                                 continue;
                             if (r->cfg.spheres ? (mod(x + u, 2 * r->cfg.radius + 10) ||
                                                   mod(z + v, 2 * r->cfg.radius + 10) || !plan(u, v).hub)
+                                : r->cfg.large ? largeFactor(seed, x + u, z + v) < .4f &&
+                                                     !(r->cfg.origin && x + u == 0 && z + v == 0)
                                                : !isCenter(r->cfg, x + u, z + v))
                                 continue;
                             if (!plan(u, v).city)
@@ -194,9 +225,15 @@ static void commands() {
                     if (pos.y < -64 || pos.y >= 320)
                         return out.error("Invalid height");
                     if (full) {
-                        if (pos.y > 140 || pos.y < 0)
-                            return out.error("Place a building between Y 0 and 140");
+                        if (pos.y > 300 || pos.y < 0)
+                            return out.error("Place a building between Y 0 and 300");
                         auto settings = r->cfg;
+                        // Keep the full building below the height limit. A clipped
+                        // preview cannot be safely round-tripped through the editor.
+                        auto topLimit =
+                            r->catalog.data.at("buildings").at(args.part).value("maxfloors", settings.high);
+                        if (pos.y + 6 * (std::max(settings.high, topLimit) + 1) > 320)
+                            return out.error("Insufficient height for this building");
                         settings.ground = pos.y;
                         settings.cellars = 0;
                         settings.ruins = 0;

@@ -27,6 +27,16 @@ inline int stateData(string const &name, string const &raw, int turns) {
     auto has = [&](char const *value) { return raw.find(value) != string::npos; };
     int face = (turns + (has("facing=east") ? 1 : has("facing=south") ? 2 : has("facing=west") ? 3 : 0)) % 4;
     constexpr int stair[] = {3, 0, 2, 1}, side[] = {2, 5, 3, 4}, torch[] = {4, 1, 3, 2};
+    if (name == "barrel")
+        return side[face];
+    if (name == "lantern")
+        return has("hanging=true") ? 1 : 0;
+    if (name == "lever")
+        return torch[face] + (has("powered=true") ? 8 : 0);
+    if (name == "anvil")
+        return (face + 2) % 4;
+    if (name.ends_with("_slab"))
+        return has("type=top") ? 8 : 0;
     if (name.ends_with("_stairs"))
         return stair[face] + (has("half=top") ? 4 : 0);
     if (name == "ladder" || name == "chest" || name == "furnace")

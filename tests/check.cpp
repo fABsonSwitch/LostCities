@@ -1,6 +1,7 @@
 #include "../src/Placement.h"
 #include "../src/Spawn.h"
 #include <fstream>
+#include <bit>
 #include <iostream>
 #include <cassert>
 using namespace lost;
@@ -10,7 +11,68 @@ int main() try {
     auto defaults = Json::parse(std::ifstream("defaults.json"));
     auto menu = Json::parse(std::ifstream("modmenu.json"));
     Settings cfg(defaults);
+    // Recorded from the 26.4-13.0.1 street planner, rarity map, building
+    // generator and the two DamageArea random streams. Compare the four
+    // streams separately so failures identify the changed subsystem.
+    for (auto row :
+         std::array<std::array<Key, 5>, 3>{{{276, 0xf618d9380bf15c31ULL, 0xf6a714e6d8081a6bULL,
+                                             0xa69ca2551a30fc74ULL, 0xdaf4b0ef5cb45a02ULL},
+                                            {Key(-79), 0xb62b61cf89869d3bULL, 0x1cdf568ed12afbd4ULL,
+                                             0x334ae074d2002d48ULL, 0xc23cd1ed60e63f2dULL},
+                                            {1234567890, 0xd4fa6854203e0477ULL, 0x06e88cdae8b2eeb5ULL,
+                                             0x14fb7e6eff11a61cULL, 0x06ddf86b91b0c3feULL}}}) {
+        Key seed = row[0], street = 1, noise = 1, rng = 1, blasts = 1;
+        for (int x = -96; x <= 96; x++)
+            for (int z = -96; z <= 96; z++) {
+                street = street * 31 + streetAt(cfg, seed, x, z).rank;
+                noise = noise * 31 + std::bit_cast<uint32_t>(largeFactor(seed, x, z));
+                rng = rng * 31 + BuildingRandom(seed, x, z).bound(100000);
+                for (bool big : {false, true}) {
+                    auto e = explosionAt(cfg, seed, x, z, 0, big);
+                    if (e.radius)
+                        for (int value : {e.radius, e.x, e.y, e.z})
+                            blasts = blasts * 31 + value;
+                }
+            }
+        std::cout << std::hex << street << " " << noise << " " << rng << " " << blasts << std::dec << "\n";
+        if (street != row[1] || noise != row[2] || rng != row[3] || blasts != row[4])
+            throw std::runtime_error("Java stream mismatch");
+    }
+    for (auto [seed, expected] : std::array<std::pair<Key, Key>, 3>{{{276, 0x6b43887eea277cbdULL},
+                                                                     {Key(-79), 0xdfbe33a89c712e85ULL},
+                                                                     {1234567890, 0xc4fc7de62d60ed1aULL}}}) {
+        Key signature = 1;
+        for (int x = -96; x <= 96; x++)
+            for (int z = -96; z <= 96; z++)
+                signature = signature * 31 + highwayAt(cfg, seed, x, z);
+        std::cout << "Intercity routes " << std::hex << signature << std::dec << "\n";
+        if (signature != expected)
+            throw std::runtime_error("Java highway mismatch");
+    }
     assert(cfg.profile == "default");
+    for (int level = 0; level < 8; ++level) {
+        assert(cfg.terrainLevel(74 + 8 * level) == level);
+        assert(cfg.terrainLevel(75 + 8 * level) == level + 1);
+    }
+    assert(cfg.terrainLevel(180) == 8);
+    assert(cfg.dungeonChance == 1 && cfg.fountainChance == 5 && cfg.frontChance == 20 &&
+           cfg.doorChance == 60);
+    auto large = defaults;
+    large["profile"] = "largecities";
+    Settings l(large);
+    assert(l.large && l.high == 9 && l.threshold == 10 && l.building == 40 && l.lighting);
+    auto noDamage = defaults;
+    noDamage["profile"] = "nodamage";
+    Settings nd(noDamage);
+    assert(!nd.craters && !nd.miniCraters && !nd.ruins);
+    for (int n = -100; n <= 100; n++) {
+        assert(!explosionAt(nd, 276, n, -n, 0, true).radius);
+        assert(!explosionAt(nd, 276, n, -n, 0, false).radius);
+    }
+    assert(stateData("barrel", "barrel[facing=east]", 2) == 4);
+    assert(stateData("smooth_stone_slab", "smooth_stone_slab[type=top]", 0) == 8);
+    assert(stateData("lantern", "lantern[hanging=true]", 0) == 1);
+
     assert(!isCenter(cfg, 0, 0));
     for (auto [x, z, r] : std::vector<std::array<int, 3>>{{-20, -6, 99},
                                                           {-19, -14, 91},
@@ -110,18 +172,24 @@ int main() try {
         auto cell = tile.at(u, y, v);
         return cell && cell->find("rail[") != string::npos;
     };
-    auto cross = segment(0, 0, 276);
+    auto cross = segment(14, 9, 276);
     assert(isRail(cross, 8, 54, 0) && isRail(cross, 8, 54, 15));
     assert(*cross.at(8, 54, 5) == "minecraft:rail[shape=north_east]");
     assert(*cross.at(1, 54, 7) == "minecraft:powered_rail[powered=true,shape=east_west]");
-    auto next = segment(1, 0, 276);
+    auto bend = segment(4, -1, 276);
+    assert(isRail(bend, 7, 54, 0) && isRail(bend, 15, 54, 5) && !isRail(bend, 0, 54, 5));
+    assert(*bend.at(7, 54, 5) == "minecraft:rail[shape=north_east]");
+    auto single = segment(6, 9, 276), dual = segment(6, -1, 276);
+    assert(isRail(single, 0, 54, 7) && !isRail(single, 0, 54, 5));
+    assert(!isRail(dual, 0, 54, 7) && isRail(dual, 0, 54, 5));
+    auto next = segment(16, 9, 276);
     for (int lane : {5, 7, 9})
         assert(isRail(next, 0, 54, lane) && isRail(next, 15, 54, lane));
     Key slopeSeed = 0;
-    while (mix(Plan(tracks, slopeSeed, 5, 0).key + 65) % 3 != 0)
+    while (BuildingRandom(slopeSeed + 9 * 2600003897ULL + Key(-1) * 43600002517ULL, 0, 0).chance() >= .5f)
         ++slopeSeed;
     for (int x = 3; x <= 7; ++x) {
-        auto t = segment(x, 0, slopeSeed);
+        auto t = segment(x - 6, 9, slopeSeed);
         for (int lane : {5, 7, 9}) {
             assert(isRail(t, 0, x == 3 ? 54 : x == 4 || x == 7 ? 66 : 72, lane));
             assert(isRail(t, 15, x == 7 ? 54 : x == 3 || x == 6 ? 66 : 72, lane));
@@ -172,8 +240,8 @@ int main() try {
     }
     for (int x = -500; x <= 500; ++x) {
         Plan a(cfg, 789, x, 0), b(cfg, 789, x + 1, 0);
-        if (a.dx == a.span / 2 - 1)
-            assert(a.highX == b.highX);
+        assert(!a.highX || a.streetX);
+        assert(!b.highZ || b.streetZ);
         assert(mod(x, 4) >= 0 && mod(x, 4) < 4);
     }
     std::cout << chunks << " repeatable chunks across all profiles\n";

@@ -26,9 +26,7 @@ inline std::optional<SpawnCandidate> spawnCandidate(Settings const &c, Key seed,
                     if (c.spawnMode == "building") {
                         if (street)
                             continue;
-                        Key lot = hash(seed, x - mod(x, c.spacing) + 1, z - mod(z, c.spacing) + 1, 9);
-                        if (!((lot % 100 < c.complexes && c.building > 0) ||
-                              mix(p.key + 11) % 100 < c.building))
+                        if (!buildingLot(c, seed, x, z, p))
                             continue;
                     } else if (!street || p.highX || p.highZ)
                         continue;
