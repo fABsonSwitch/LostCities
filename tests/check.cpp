@@ -1,6 +1,8 @@
 #include "../src/Placement.h"
 #include "../src/Spawn.h"
 #include "../src/Spawners.h"
+#include "../src/WorldGate.h"
+#include <chrono>
 #include <fstream>
 #include <bit>
 #include <iostream>
@@ -8,10 +10,36 @@
 using namespace lost;
 int main() try {
     std::cout << std::unitbuf;
+    for (unsigned i = 0; i < 16; ++i) {
+        unsigned data = (i & 1 ? paneConnection(0, -1) : 0) | (i & 2 ? paneConnection(1, 0) : 0) |
+                        (i & 4 ? paneConnection(0, 1) : 0) | (i & 8 ? paneConnection(-1, 0) : 0);
+        assert(data == i);
+    }
     Catalog cat(Json::parse(std::ifstream("catalog.json")));
     auto defaults = Json::parse(std::ifstream("defaults.json"));
     auto menu = Json::parse(std::ifstream("modmenu.json"));
     Settings cfg(defaults);
+    assert(cfg.emptyChest == 0 && cfg.emptyBuilding == 0 && cfg.loot);
+    {
+        namespace fs = std::filesystem;
+        auto tmp = fs::temp_directory_path() /
+                   ("lostcities-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        if (!fs::create_directory(tmp))
+            throw std::runtime_error("Test directory already exists");
+        auto marker = tmp / "fabs-lostcities.world";
+        assert(!cityWorld(tmp, true));
+        fs::create_directory(tmp / "db");
+        assert(!cityWorld(tmp, false));
+        assert(!fs::exists(marker));
+        assert(cityWorld(tmp, true));
+        assert(cityWorld(tmp, false) && !cityWorld(tmp / "db", false));
+        std::ofstream(marker) << "invalid";
+        assert(!cityWorld(tmp, false) && !cityWorld(tmp, true));
+        fs::remove(marker);
+        fs::remove(tmp / "db");
+        fs::remove(tmp);
+    }
     // Test the full matrix, including stale witch settings from another install.
     constexpr char const *mobs[] = {"minecraft:zombie", "minecraft:skeleton", "minecraft:spider",
                                     "minecraft:blaze", "minecraft:witch"};

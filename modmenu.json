@@ -1,5 +1,5 @@
 {
-  "description": "fABs LostCities | Restart after editing. Changes affect new terrain. TACZ loot follows the installed loot integration settings.",
+  "description": "fABs LostCities | Restart after editing. Only worlds created with this version or newer generate cities. TACZ loot follows the installed loot integration settings.",
   "config": {
     "files": [
       {

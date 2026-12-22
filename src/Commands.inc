@@ -79,8 +79,10 @@ static void commands() {
                                        std::to_string(missing));
                 }
                 if (op == "stats")
-                    return out.success(r->cfg.profile + " | dimension " +
-                                       std::to_string(cityDimension.load()) + " | chunks " +
+                    return out.success(r->cfg.profile +
+                                       (permitted(origin.getLevel()) ? " | city generation active"
+                                                                     : " | protected, generation off") +
+                                       " | dimension " + std::to_string(cityDimension.load()) + " | chunks " +
                                        std::to_string(generated.load()) + " | loot " +
                                        std::to_string(chests.load()) + " | spawners " +
                                        std::to_string(spawns.load()) + " | missing block actors " +
@@ -105,6 +107,8 @@ static void commands() {
                     fs::copy_file(dir.parent_path() / "config.json", dir / name);
                     return out.success("Saved config/editor/" + name);
                 }
+                if (!permitted(origin.getLevel()))
+                    return out.success("Protected world. LostCities generation is off.");
                 auto *level = origin.getLevel();
                 auto dim = origin.getDimension();
                 if (!level || !dim || !managed(int(dim->getDimensionId()), r->cfg))
@@ -175,6 +179,8 @@ static void commands() {
                 auto r = live.load();
                 if (!r)
                     return out.error("LostCities is unavailable");
+                if (!permitted(origin.getLevel()))
+                    return out.error("Protected world. LostCities placement is off.");
                 if (!validPart(args.part))
                     return out.error("Use a lowercase part ID with underscores");
                 auto *dim = origin.getDimension();
@@ -217,9 +223,9 @@ static void commands() {
                                     tile.observe = &args.part;
                                     r->catalog.generate(tile, r->cfg, seed, x + u, z + v, heights, p);
                                     if (tile.match >= -64)
-                                        return out.success(
-                                            "Predicted template X " + std::to_string(cp.x * 16) + " Y " +
-                                            std::to_string(tile.match) + " Z " + std::to_string(cp.z * 16));
+                                        return out.success("Predicted template X " + std::to_string(cp.x * 16) +
+                                                           " Y " + std::to_string(tile.match) + " Z " +
+                                                           std::to_string(cp.z * 16));
                                 }
                         return out.error("No predicted match in the local six-chunk search");
                     }
@@ -275,16 +281,26 @@ static void commands() {
                                 }
                                 edits.push_back({target, block, mob});
                             }
+                    std::vector<BlockPos> panes;
                     for (auto const &[where, block, mob] : edits) {
                         if (!region.setBlock(where, *block, 3, nullptr, BlockChangeContext{}) &&
                             !(region.getBlock(where) == *block))
                             return out.error("Placement interrupted");
+                        if (pane(block->getTypeName()))
+                            panes.push_back(where);
+                        if (block->getTypeName() == "minecraft:chest") {
+                            auto seed = origin.getLevel()->getSeed();
+                            if (!assignLoot(region, where, *r, seed, hash(seed, x, z, 1),
+                                            divFloor(where.y - pos.y, 6), args.part.starts_with("rail_dungeon")))
+                                return out.error("Chest could not be configured");
+                        }
                         if (mob && !configureSpawner(region, where, mob)) {
                             if (auto empty = lookup(air, 0))
                                 region.setBlock(where, *empty, 3, nullptr, BlockChangeContext{});
                             return out.error("Spawner could not be configured");
                         }
                     }
+                    connectPanes(region, panes);
                     if (op == "editpart") {
                         std::ofstream f(editorDirectory() / "active.json");
                         f << Json{{"name", args.part}, {"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
@@ -293,7 +309,7 @@ static void commands() {
                 } catch (std::exception const &e) {
                     return out.error(e.what());
                 }
-            });
+        });
     }
     cmd.overload().text("resumeedit").execute([](CommandOrigin const &, CommandOutput &out) {
         try {

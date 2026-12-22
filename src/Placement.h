@@ -1,6 +1,10 @@
 #pragma once
 #include "City.h"
 namespace lost {
+// Bedrock 26.60 pane and bar data. N/E/S/W flags measured with all 16 neighbour layouts.
+constexpr unsigned paneConnection(int dx, int dz) {
+    return dz < 0 ? 1u : dx > 0 ? 2u : dz > 0 ? 4u : dx < 0 ? 8u : 0u;
+}
 struct Piece {
     string name;
     int turns;

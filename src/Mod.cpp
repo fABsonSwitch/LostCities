@@ -22,6 +22,8 @@
 #include <atomic>
 #include "Placement.h"
 #include "Spawners.h"
+#include "WorldGate.h"
+#include <mc/world/level/storage/LevelStorage.h>
 #include <ll/api/command/CommandHandle.h>
 #include <ll/api/command/CommandRegistrar.h>
 #include <ll/api/event/EventBus.h>
@@ -44,7 +46,10 @@ struct Runtime {
         : catalog(std::move(data)), cfg(config), pool(cfg, config, undead) {}
 };
 static std::atomic<std::shared_ptr<Runtime const>> live;
+static std::atomic<Level const *> allowedLevel{nullptr};
+static bool permitted(Level const *level) { return level && level == allowedLevel.load(); }
 static std::atomic_uint generated{}, chests{}, spawns{}, missed{};
+static std::atomic_uint panesChecked{}, panesConnected{}, paneErrors{};
 static void commands();
 static void beginTravel();
 static void endTravel();
@@ -69,12 +74,21 @@ class Host {
             auto saved = Json::parse(std::ifstream(file));
             if (!saved.is_object())
                 throw std::runtime_error("Expected a settings object");
+            // Preserve deliberate non-default percentages. Upgrade the original
+            // 20/20 pair only once, even if the user later restores it.
+            bool migrate = !saved.contains("_lootDefaultsVersion");
+            if (migrate && saved.value("emptyBuilding", -1) == 20 && saved.value("emptyChest", -1) == 20) {
+                saved["emptyBuilding"] = 0;
+                saved["emptyChest"] = 0;
+            }
+            if (migrate)
+                saved["_lootDefaultsVersion"] = 1;
             j.update(saved);
             // Optional dependency ordering makes the registry accurate before
             // the first chunk. Disabled launcher folders do not count.
             bool undead = ll::mod::ModManagerRegistry::getInstance().hasMod("UndeadApocalypse");
             auto r = std::make_shared<Runtime>(Json::parse(std::ifstream(dir / "catalog.json")), j, undead);
-            if (saved.size() != j.size()) {
+            if (migrate || saved.size() != j.size()) {
                 // ModMenuBE reads the saved JSON directly. Add missing keys
                 // without changing choices or removing unknown fields.
                 auto temp = file;
@@ -97,8 +111,7 @@ class Host {
                         Host::get().log().info("Registered /lostcities");
                     });
             live.store(r);
-            if (r->cfg.dimension || r->cfg.spawnMode != "vanilla")
-                beginTravel();
+            beginTravel();
             return true;
         } catch (std::exception const &e) {
             log().error("Cannot load LostCities: {}", e.what());
@@ -110,6 +123,8 @@ class Host {
         if (listener)
             ll::event::EventBus::getInstance().removeListener(listener);
         endTravel();
+        log().info("Pane and bar checks={} connected={} failed={}", panesChecked.load(),
+                   panesConnected.load(), paneErrors.load());
         live.store(nullptr);
         log().info("Chunks={} loot tables={} spawners={} missed actors={}", generated.load(), chests.load(),
                    spawns.load(), missed.load());
@@ -175,9 +190,81 @@ static bool configureSpawner(BlockSource &region, BlockPos const &pos, char cons
     spawner->setEntityId(ActorDefinitionIdentifier(id));
     return true;
 }
+// Bedrock stores four explicit direction flags. Compute these only after
+// the whole template is placed. Never rewrite a neighbouring chunk.
+static bool pane(string const &name) { return name.ends_with("glass_pane") || name == "minecraft:iron_bars"; }
+static void connectPanes(BlockSource &source, std::vector<BlockPos> const &positions) {
+    constexpr int dx[] = {0, 1, 0, -1}, dz[] = {-1, 0, 1, 0};
+    std::map<BlockType const *, std::array<Block const *, 16>> cache;
+    unsigned checked = 0, connected = 0, errors = 0;
+    for (auto const &pos : positions) {
+        auto const &original = source.getBlock(pos);
+        auto const &name = original.getTypeName();
+        if (!pane(name))
+            continue;
+        unsigned mask = 0;
+        for (int d = 0; d < 4; d++) {
+            BlockPos at(pos.x + dx[d], pos.y, pos.z + dz[d]);
+            // The current generation chunk is writable before hasChunksAt
+            // reports it as fully loaded. Check availability only across edges.
+            if ((divFloor(at.x, 16) != divFloor(pos.x, 16) || divFloor(at.z, 16) != divFloor(pos.z, 16)) &&
+                !source.hasChunksAt(at, 0, false))
+                continue;
+            auto const &other = source.getBlock(at);
+            auto const &id = other.getTypeName();
+            if (pane(id) || id.ends_with("glass") || source.isSolidBlockingBlock(at))
+                mask |= paneConnection(dx[d], dz[d]);
+        }
+        // Legacy metadata lookup drops the four modern connection flags.
+        // Use this colour's actual permutations once per chunk instead.
+        auto const &type = original.getBlockType();
+        auto [entry, fresh] = cache.try_emplace(&type);
+        if (fresh) {
+            entry->second.fill(nullptr);
+            type.forEachBlockPermutation([&](Block const &state) {
+                if (state.getData() < 16)
+                    entry->second[state.getData()] = &state;
+                return true;
+            });
+        }
+        ++checked;
+        auto block = entry->second[mask];
+        if (!block) {
+            ++errors;
+            continue;
+        }
+        if (block != &original)
+            source.setBlock(pos, *block, 0, nullptr, BlockChangeContext{});
+        if (source.getBlock(pos).getData() != mask || &source.getBlock(pos) != block)
+            ++errors;
+        else if (mask)
+            ++connected;
+    }
+    if (checked) {
+        panesChecked += checked;
+        panesConnected += connected;
+        paneErrors += errors;
+    }
+}
+static bool assignLoot(BlockSource &source, BlockPos const &pos, Runtime const &r, Key seed, Key lot,
+                       int floor, bool dungeon) {
+    auto const &c = r.cfg;
+    if (!c.loot || mix(lot + 111) % 100 < c.emptyBuilding ||
+        hash(seed, pos.x, pos.z, pos.y + 99) % 100 < c.emptyChest)
+        return true;
+    auto actor = source.getBlockEntity(pos);
+    if (!actor || actor->getType() != BlockActorType::Chest)
+        return false;
+    auto key = hash(seed, pos.x, pos.z, pos.y + 64);
+    auto path = lootPath(r.catalog, floor, dungeon, key);
+    static_cast<ChestBlockActor *>(actor)->setLootTable(path, int(key & 0x7fffffff) | 1);
+    ++chests;
+    return true;
+}
 #include "Commands.inc"
 static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biome const &biome) {
-    if (!r.cfg.enabled || !managed(int(source.getDimensionId()), r.cfg) || source.getLevel().isClientSide())
+    if (!r.cfg.enabled || !permitted(&source.getLevel()) || !managed(int(source.getDimensionId()), r.cfg) ||
+        source.getLevel().isClientSide())
         return;
     auto c = r.cfg;
     bool nether = int(source.getDimensionId()) == 1;
@@ -249,6 +336,7 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
             it->second = lookup(*s, turns);
         return it->second;
     };
+    std::vector<BlockPos> panes;
     const int top = std::min(tile.top, int(source.getMaxHeight()) - 1);
     for (int y = std::max(tile.bottom, int(source.getMinHeight())); y <= top; ++y)
         for (int v = 0; v < 16; v++)
@@ -291,21 +379,13 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                             source.setBlock(pos, *empty, 0, nullptr, BlockChangeContext{});
                     }
                 }
-                if (!container || !c.loot)
-                    continue;
-                if (container && (mix(p.key + 111) % 100 < c.emptyBuilding ||
-                                  hash(seed, pos.x, pos.z, y + 99) % 100 < c.emptyChest))
-                    continue;
-                auto actor = source.getBlockEntity(pos);
-                auto key = hash(seed, pos.x, pos.z, y + 64);
-                if (actor && container && actor->getType() == BlockActorType::Chest) {
-                    // Leave filling and TACZ eligibility to the normal deferred loot pipeline.
-                    auto path = lootPath(r.catalog, divFloor(y - c.ground, 6), tile.railDungeon, key);
-                    static_cast<ChestBlockActor *>(actor)->setLootTable(path, int(key & 0x7fffffff) | 1);
-                    ++chests;
-                } else
+                if (pane(id))
+                    panes.push_back(pos);
+                if (container &&
+                    !assignLoot(source, pos, r, seed, p.key, divFloor(y - c.ground, 6), tile.railDungeon))
                     ++missed;
             }
+    connectPanes(source, panes);
     if (++generated == 1)
         Host::get().log().info("First city terrain generated at chunk {}, {}", x, z);
 }

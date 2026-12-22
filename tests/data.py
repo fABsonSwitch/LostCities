@@ -46,6 +46,7 @@ assert {option["key"]: defaults[option["key"]] for option in spawners["options"]
     "spawners": True, "zombiesOnlyWithUndead": True, "allowZombie": True,
     "allowSkeleton": True, "allowSpider": True, "allowBlaze": True, "allowWitch": False,
 }
+assert defaults["loot"] and defaults["emptyChest"] == defaults["emptyBuilding"] == 0
 assert defaults["profile"] == "default" and defaults["enabled"]
 for row in options:
     value = defaults[row["key"]]

@@ -42,6 +42,7 @@ struct SpawnSearch {
 };
 static std::optional<SpawnSearch> search;
 static void clearTravel() {
+    allowedLevel.store(nullptr);
     search.reset();
     trips.clear();
     cityDimension = -1;
@@ -124,7 +125,6 @@ static bool advanceSpawn(Level &level) {
     return true;
 }
 static void registerCity() {
-    clearTravel();
     auto runtime = live.load();
     if (!runtime || !runtime->cfg.enabled || !runtime->cfg.dimension)
         return;
@@ -268,15 +268,33 @@ static void beginTravel() {
     using namespace ll::event;
     auto &bus = EventBus::getInstance();
     travelEvents.push_back(bus.emplaceListener<ServerStartedEvent>([](ServerStartedEvent &) {
+        clearTravel();
+        generated = chests = spawns = missed = 0;
+        panesChecked = panesConnected = paneErrors = 0;
         try {
+            auto runtime = live.load();
+            auto level = ll::service::getLevel();
+            if (!runtime || !runtime->cfg.enabled || !level || !level->hasLevelStorage())
+                return;
+            bool fresh = level->mConstructedAsNewLevel;
+            auto path = level->getLevelStorage().getFullPath().value;
+            if (!cityWorld(fs::u8path(path), fresh)) {
+                Host::get().log().info("World protected. No LostCities marker, new={}", fresh);
+                return;
+            }
+            Host::get().log().info("City world verified, new={}", fresh);
+            allowedLevel.store(&*level);
             registerCity();
             startSpawn();
         } catch (std::exception const &e) {
-            Host::get().log().error("Dimension registration failed: {}", e.what());
+            Host::get().log().error("World setup failed: {}", e.what());
         }
     }));
     travelEvents.push_back(
         bus.emplaceListener<ServerStoppingEvent>([](ServerStoppingEvent &) { clearTravel(); }));
+    auto runtime = live.load();
+    if (!runtime || (!runtime->cfg.dimension && runtime->cfg.spawnMode == "vanilla"))
+        return;
     travelEvents.push_back(bus.emplaceListener<PlayerInteractBlockEvent>([](PlayerInteractBlockEvent &e) {
         try {
             bedClick(e);

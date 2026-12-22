@@ -12,7 +12,7 @@
 
 Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
 
-**0.4.1 · In development**
+**0.4.2 · In development**
 
 The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
 
@@ -33,9 +33,11 @@ Choose **ModMenuBE → LostCities → World generation → Generation type** bef
 
 **World compatibility**
 
-Version 0.4 changes railway endpoints, doorways, ruins, roadside buildings and sphere placement. Old chunks keep their previous layout, so roads may stop at the edge of explored terrain. Use a fresh world or a backup for development builds.
+**New worlds only from 0.4.2.** Create the world with LostCities enabled. The host writes `fabs-lostcities.world` in that save and checks it every time the world opens. Keep the marker with your backups. If the marker is missing or invalid on an existing save, LostCities leaves it alone, including unexplored terrain. This also protects worlds from earlier development builds. The update does not undo previous changes or refill old chests.
 
-Settings are shared across worlds in the same installation. They apply as new terrain generates. Changing profiles mid-world can leave visible borders. The experimental terrain profiles can remove extensive areas of terrain.
+Run `/lostcities stats` to check for **city generation active** or **protected, generation off**. Install the update before opening a valued save. Older builds lack this safeguard.
+
+Settings are shared across eligible worlds in the same installation. They apply as new terrain generates. Changing profiles mid-world can leave visible borders. The experimental terrain profiles can remove extensive areas of terrain.
 
 ## City settings
 
@@ -81,6 +83,8 @@ Open **ModMenuBE → LostCities → Spawners** on the host. Restart after saving
 The list controls which spawner blocks are generated. Undead Apocalypse can still block non-zombie mobs in the Overworld when its hostile filter is on.
 
 ## TACZ loot
+
+The default profile assigns a loot table to every city chest. The two settings for empty buildings and empty chests now start at 0%. On the first launch, the old 20% / 20% pair resets to zero. Other combinations stay as configured. Safe mode still disables loot.
 
 City chests use deferred Bedrock loot tables. The optional `tacz_loot_integration` companion can process them through its standard chest path when TACZ and vanilla chest loot are enabled. Set weapon and ammo probabilities in the companion. LostCities never rolls a second gun reward. Without the companion, the same chests use Bedrock loot. The included behaviour pack supplies the city and rail dungeon tables. Weapon drops with the client companion still need verification.
 

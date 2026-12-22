@@ -87,6 +87,14 @@ Require a clean shutdown, positive chunk count and zero missing block actors. Th
 
 A separate world with the shipped defaults and the same seed located a planned city at X −104, Z −40. Loading that area and running `execute positioned -104 72 -40 run lostcities debug` classified chunk (-7, -3) as a city. The development run processed 197 chunks, assigned 38 loot tables and configured 133 spawners.
 
+### World protection, windows and loot in 0.4.2
+
+The 26.60 dedicated server ran with a disposable older world and a new world on seed 276. The older world had no marker. Loading distant terrain with city generation enabled produced zero LostCities chunks, loot assignments or spawners. The new world received a marker, generated 139 city chunks in the first run and continued generating after restart. A diamond block placed at 24, 72, 24 survived the restart.
+
+A vanilla glass pane test with all 16 neighbour combinations established the four connection bits. The generator selects the actual Bedrock block permutation after the surrounding walls are in place. The first run checked 40,959 panes and bars, including isolated pieces, with zero mismatched states. A six-layer building export contained 161 panes and bars with identical states before and after reopening. Connections across a chunk edge depend on the neighbouring chunk being available at placement time.
+
+With the previous 20% / 20% settings migrated to zero, all 124 sampled saved chests above Y 45 had deferred loot tables. This checks assignment and persistence. Actual item rolls, TACZ drops and client rendering still need in-game verification.
+
 ### Spawner checks in 0.4.1
 
 The portable tests cover every combination of five mob toggles with the automatic override and the companion present or absent. They also exercise the master switch, Safe profile and legacy defaults.
