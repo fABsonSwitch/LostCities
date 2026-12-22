@@ -31,7 +31,7 @@ g++ -std=c++20 -O2 tests/templates.cpp -o templates
 ./templates
 ```
 
-The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 57 settings.
+The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 63 settings.
 
 ### Comparing with Fabric
 
@@ -87,6 +87,21 @@ Require a clean shutdown, positive chunk count and zero missing block actors. Th
 
 A separate world with the shipped defaults and the same seed located a planned city at X −104, Z −40. Loading that area and running `execute positioned -104 72 -40 run lostcities debug` classified chunk (-7, -3) as a city. The development run processed 197 chunks, assigned 38 loot tables and configured 133 spawners.
 
+### Spawner checks in 0.4.1
+
+The portable tests cover every combination of five mob toggles with the automatic override and the companion present or absent. They also exercise the master switch, Safe profile and legacy defaults.
+
+The dedicated server used seed 276 with the dense district settings, no separate dimensions, and an editor building above the district. A control world with no permitted mob types had zero LostCities spawners. Seven underground vanilla spawners were present at the same positions in each world. Comparing saved block entities against this control yielded 316 additional spawners in the sampled area.
+
+| Host setup | Additional saved spawners |
+| --- | --- |
+| No companion, witch toggle on | 109 zombies, 115 skeletons, 92 spiders, no witches |
+| No companion, skeletons selected | 316 skeletons |
+| Undead Apocalypse 1.0.3, automatic | 316 zombies |
+| Undead Apocalypse 1.0.3, manual spider selection | 316 spiders |
+
+A separate upgrade test retained an edited build chance and an unknown configuration field. The missing controls were added to the saved file. The server checks inspect block entity IDs. They do not simulate a player activating the cage or exercise the ModMenuBE screen.
+
 ### Three-dimension fixture
 
 Use a new world with the following overrides and MoreDimensions 0.16.0. These deliberately dense settings exercise chest and spawner setup.
@@ -138,5 +153,5 @@ The native run placed a six-layer export, verified a block within it and placed 
 
 - Bedrock terrain, biome classification and height samples can change city boundaries, district heights and the final appearance of roads. Nonzero station elevations, terrain at the edges of neighbouring lots, door placement, debris, scattered structure terrain checks, sphere interiors and individual block damage rolls can still differ. Generators sample the current chunk to avoid forcing neighbouring terrain to load. The sphere grid shifts by eight chunks when the explicit origin city option is enabled. A template passing the interpreter test does not guarantee natural placement in every profile.
 - The live registry resolved all 161 entries including six door states in four rotations. That checks availability after translation. It does not confirm visual equivalence, block updates or interaction. For example, the potted cactus uses a Bedrock flower pot. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
-- The client and server builds export both the mod entry point and the LeviLamina memory operator marker. All 41 imported LeviLamina symbols resolved on each target. These checks cannot establish client stability.
+- The client and server builds export both the mod entry point and the LeviLamina memory operator marker. All 43 imported LeviLamina symbols resolved on each target. These checks cannot establish client stability.
 - ModMenuBE interaction, actual player arrival, bed travel, spawner behaviour with players nearby, TACZ drops, multiplayer exploration and long-running performance remain unverified. The dedicated server checks do not measure client frame times or show visual terrain seams.

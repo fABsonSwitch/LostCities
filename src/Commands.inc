@@ -79,11 +79,12 @@ static void commands() {
                                        std::to_string(missing));
                 }
                 if (op == "stats")
-                    return out.success(
-                        r->cfg.profile + " | dimension " + std::to_string(cityDimension.load()) +
-                        " | chunks " + std::to_string(generated.load()) + " | loot " +
-                        std::to_string(chests.load()) + " | spawners " + std::to_string(spawns.load()) +
-                        " | missing block actors " + std::to_string(missed.load()));
+                    return out.success(r->cfg.profile + " | dimension " +
+                                       std::to_string(cityDimension.load()) + " | chunks " +
+                                       std::to_string(generated.load()) + " | loot " +
+                                       std::to_string(chests.load()) + " | spawners " +
+                                       std::to_string(spawns.load()) + " | missing block actors " +
+                                       std::to_string(missed.load()) + " | mobs " + r->pool.summary());
                 if (op == "listparts" || op == "palette") {
                     string page;
                     for (auto const &[name, obj] :
@@ -246,7 +247,12 @@ static void commands() {
                     }
                     if (t.top < t.bottom)
                         return out.error("Empty template");
-                    std::vector<std::pair<BlockPos, Block const *>> edits;
+                    struct Edit {
+                        BlockPos pos;
+                        Block const *block;
+                        char const *mob;
+                    };
+                    std::vector<Edit> edits;
                     for (int y = t.bottom; y <= t.top; ++y)
                         for (int v = 0; v < 16; ++v)
                             for (int u = 0; u < 16; ++u) {
@@ -259,12 +265,26 @@ static void commands() {
                                 auto block = lookup(*state, 0);
                                 if (!block)
                                     return out.error("Unknown block");
-                                edits.emplace_back(target, block);
+                                char const *mob = nullptr;
+                                if (block->getTypeName() == "minecraft:mob_spawner") {
+                                    mob = r->pool.select(
+                                        hash(origin.getLevel()->getSeed(), target.x, target.z, y + 64),
+                                        state == &hardSpawner);
+                                    if (!mob)
+                                        continue;
+                                }
+                                edits.push_back({target, block, mob});
                             }
-                    for (auto const &[where, block] : edits)
+                    for (auto const &[where, block, mob] : edits) {
                         if (!region.setBlock(where, *block, 3, nullptr, BlockChangeContext{}) &&
                             !(region.getBlock(where) == *block))
                             return out.error("Placement interrupted");
+                        if (mob && !configureSpawner(region, where, mob)) {
+                            if (auto empty = lookup(air, 0))
+                                region.setBlock(where, *empty, 3, nullptr, BlockChangeContext{});
+                            return out.error("Spawner could not be configured");
+                        }
+                    }
                     if (op == "editpart") {
                         std::ofstream f(editorDirectory() / "active.json");
                         f << Json{{"name", args.part}, {"x", pos.x}, {"y", pos.y}, {"z", pos.z}};

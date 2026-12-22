@@ -54,6 +54,12 @@
   "loot": true,
   "emptyBuilding": 20,
   "emptyChest": 20,
+  "lighting": false,
   "spawners": true,
-  "lighting": false
+  "zombiesOnlyWithUndead": true,
+  "allowZombie": true,
+  "allowSkeleton": true,
+  "allowSpider": true,
+  "allowBlaze": true,
+  "allowWitch": false
 }

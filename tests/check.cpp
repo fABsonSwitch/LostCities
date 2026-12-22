@@ -1,5 +1,6 @@
 #include "../src/Placement.h"
 #include "../src/Spawn.h"
+#include "../src/Spawners.h"
 #include <fstream>
 #include <bit>
 #include <iostream>
@@ -11,6 +12,60 @@ int main() try {
     auto defaults = Json::parse(std::ifstream("defaults.json"));
     auto menu = Json::parse(std::ifstream("modmenu.json"));
     Settings cfg(defaults);
+    // Test the full matrix, including stale witch settings from another install.
+    constexpr char const *mobs[] = {"minecraft:zombie", "minecraft:skeleton", "minecraft:spider",
+                                    "minecraft:blaze", "minecraft:witch"};
+    constexpr char const *switches[] = {"allowZombie", "allowSkeleton", "allowSpider", "allowBlaze",
+                                        "allowWitch"};
+    for (bool loaded : {false, true})
+        for (bool automatic : {false, true})
+            for (unsigned mask = 0; mask < 32; mask++) {
+                auto flags = defaults;
+                flags["zombiesOnlyWithUndead"] = automatic;
+                for (int i = 0; i < 5; i++)
+                    flags[switches[i]] = bool(mask & (1u << i));
+                SpawnerPool pool(cfg, flags, loaded);
+                unsigned expected = automatic && loaded ? 1 : mask & (loaded ? 31 : 15);
+                unsigned found = 0;
+                for (bool hard : {false, true})
+                    for (int k = 0; k < 128; k++) {
+                        auto selected = pool.select(k, hard);
+                        if (!expected) {
+                            assert(!selected);
+                            continue;
+                        }
+                        assert(selected);
+                        int original = hard ? (k % 2 ? 3 : 4) : (k % 3 + 1) % 3;
+                        if (expected & (1 << original))
+                            assert(string(selected) == mobs[original]);
+                        for (int i = 0; i < 5; i++)
+                            if (string(selected) == mobs[i])
+                                found |= 1u << i;
+                    }
+                assert(found == expected);
+            }
+    for (bool loaded : {false, true}) {
+        for (auto key : {"profile", "spawners"}) {
+            auto disabled = defaults;
+            if (string(key) == "profile")
+                disabled[key] = "safe";
+            else
+                disabled[key] = false;
+            SpawnerPool pool(Settings(disabled), disabled, loaded);
+            assert(!pool.select(17, true) && !pool.select(12, false));
+        }
+        SpawnerPool legacy(cfg, Json::object(), loaded);
+        SpawnerPool current(cfg, defaults, loaded);
+        for (bool hard : {false, true})
+            for (int k = 0; k < 100; k++) {
+                assert(string(legacy.select(k, hard)) == current.select(k, hard));
+                if (loaded)
+                    assert(string(current.select(k, hard)) == "minecraft:zombie");
+                else
+                    assert(string(current.select(k, hard)) != "minecraft:witch");
+            }
+    }
+    std::cout << "Spawner combinations, Safe and legacy defaults passed\n";
     // Recorded from the 26.4-13.0.1 street planner, rarity map, building
     // generator and the two DamageArea random streams. Compare the four
     // streams separately so failures identify the changed subsystem.

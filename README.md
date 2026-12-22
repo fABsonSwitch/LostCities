@@ -12,7 +12,7 @@
 
 Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
 
-**0.4.0 · In development**
+**0.4.1 · In development**
 
 The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
 
@@ -68,6 +68,17 @@ The experimental crossing uses a bed over two diamond blocks. Place a skull or h
 ## Operator tools
 
 Use `/lostcities help` for the complete command list. `/lostcities audit` checks block mappings against the running game. `/lostcities locate` finds a planned city centre. `/lostcities map` shows the nearby layout and `/lostcities stats` reports activity since startup. The [editor notes](DEVELOPMENT.md#editor) cover template export and placement.
+
+## Spawners
+
+Open **ModMenuBE → LostCities → Spawners** on the host. Restart after saving. Use `/lostcities stats` to check the effective mob list.
+
+- **Generate monster spawners** controls city generation and editor placements. The Safe profile always disables spawners.
+- **Zombies only when Undead Apocalypse is loaded** is on by default. LostCities checks the host's LeviLamina registry at startup. This override applies to all LostCities dimensions.
+- Turn off the override to choose zombies, skeletons, spiders, blazes and witches individually. Witches are off by default and require Undead Apocalypse. Without that mod, the other four choices are enabled by default.
+- A disabled mob is replaced with a permitted mob. An empty selection skips the spawner block. Vanilla dungeons, existing spawners and other mods' structures keep their own settings.
+
+The list controls which spawner blocks are generated. Undead Apocalypse can still block non-zombie mobs in the Overworld when its hostile filter is on.
 
 ## TACZ loot
 

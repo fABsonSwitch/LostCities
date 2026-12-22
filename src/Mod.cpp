@@ -1,4 +1,5 @@
 #include <ll/api/mod/RegisterHelper.h>
+#include <ll/api/mod/ModManagerRegistry.h>
 #include <ll/api/memory/Hook.h>
 #include <mc/world/level/levelgen/v1/OverworldGeneratorMultinoise.h>
 #include <mc/world/level/levelgen/v1/NetherGenerator.h>
@@ -20,6 +21,7 @@
 #include <mc/world/level/biome/Biome.h>
 #include <atomic>
 #include "Placement.h"
+#include "Spawners.h"
 #include <ll/api/command/CommandHandle.h>
 #include <ll/api/command/CommandRegistrar.h>
 #include <ll/api/event/EventBus.h>
@@ -37,7 +39,9 @@ namespace fs = std::filesystem;
 struct Runtime {
     Catalog catalog;
     Settings cfg;
-    Runtime(Json data, Json const &config) : catalog(std::move(data)), cfg(config) {}
+    SpawnerPool pool;
+    Runtime(Json data, Json const &config, bool undead)
+        : catalog(std::move(data)), cfg(config), pool(cfg, config, undead) {}
 };
 static std::atomic<std::shared_ptr<Runtime const>> live;
 static std::atomic_uint generated{}, chests{}, spawns{}, missed{};
@@ -62,8 +66,28 @@ class Host {
             if (!fs::exists(file))
                 fs::copy_file(dir / "defaults.json", file);
             auto j = Json::parse(std::ifstream(dir / "defaults.json"));
-            j.update(Json::parse(std::ifstream(file)));
-            auto r = std::make_shared<Runtime>(Json::parse(std::ifstream(dir / "catalog.json")), j);
+            auto saved = Json::parse(std::ifstream(file));
+            if (!saved.is_object())
+                throw std::runtime_error("Expected a settings object");
+            j.update(saved);
+            // Optional dependency ordering makes the registry accurate before
+            // the first chunk. Disabled launcher folders do not count.
+            bool undead = ll::mod::ModManagerRegistry::getInstance().hasMod("UndeadApocalypse");
+            auto r = std::make_shared<Runtime>(Json::parse(std::ifstream(dir / "catalog.json")), j, undead);
+            if (saved.size() != j.size()) {
+                // ModMenuBE reads the saved JSON directly. Add missing keys
+                // without changing choices or removing unknown fields.
+                auto temp = file;
+                temp += ".upgrade.tmp";
+                {
+                    std::ofstream out(temp);
+                    out.exceptions(std::ios::badbit | std::ios::failbit);
+                    out << j.dump(2) << '\n';
+                    out.close();
+                }
+                fs::rename(temp, file);
+            }
+            log().info("UndeadApocalypse loaded={} | Spawner mobs: {}", undead, r->pool.summary());
             log().info("fABs LostCities | profile={} enabled={} parts={}", r->cfg.profile, r->cfg.enabled,
                        r->catalog.data.at("parts").size());
             listener =
@@ -141,6 +165,16 @@ static Block const *lookup(string raw, int turns, bool strict = false) {
 } // namespace lost
 #include "Travel.inc"
 namespace lost {
+static bool configureSpawner(BlockSource &region, BlockPos const &pos, char const *id) {
+    auto actor = region.getBlockEntity(pos);
+    if (!actor || actor->getType() != BlockActorType::MobSpawner)
+        return false;
+    auto *spawner = static_cast<MobSpawnerBlockActor *>(actor)->mSpawner.get();
+    if (!spawner)
+        return false;
+    spawner->setEntityId(ActorDefinitionIdentifier(id));
+    return true;
+}
 #include "Commands.inc"
 static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biome const &biome) {
     if (!r.cfg.enabled || !managed(int(source.getDimensionId()), r.cfg) || source.getLevel().isClientSide())
@@ -238,7 +272,9 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                     continue;
                 auto const &id = block->getTypeName();
                 bool container = id == "minecraft:chest", monster = id == "minecraft:mob_spawner";
-                if ((monster && !c.spawners) ||
+                auto mob =
+                    monster ? r.pool.select(hash(seed, pos.x, pos.z, y + 64), s == &hardSpawner) : nullptr;
+                if ((monster && !mob) ||
                     (!c.lighting &&
                      (id == "minecraft:glowstone" || id == "minecraft:torch" || id == "minecraft:lantern")))
                     block = resolve(&air);
@@ -246,7 +282,16 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                     continue;
                 if (!source.setBlock(pos, *block, 0, nullptr, BlockChangeContext{}))
                     continue;
-                if (!(container && c.loot) && !(monster && c.spawners))
+                if (mob) {
+                    if (configureSpawner(source, pos, mob))
+                        ++spawns;
+                    else {
+                        ++missed;
+                        if (auto empty = resolve(&air))
+                            source.setBlock(pos, *empty, 0, nullptr, BlockChangeContext{});
+                    }
+                }
+                if (!container || !c.loot)
                     continue;
                 if (container && (mix(p.key + 111) % 100 < c.emptyBuilding ||
                                   hash(seed, pos.x, pos.z, y + 99) % 100 < c.emptyChest))
@@ -258,17 +303,6 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                     auto path = lootPath(r.catalog, divFloor(y - c.ground, 6), tile.railDungeon, key);
                     static_cast<ChestBlockActor *>(actor)->setLootTable(path, int(key & 0x7fffffff) | 1);
                     ++chests;
-                } else if (actor && monster && actor->getType() == BlockActorType::MobSpawner) {
-                    auto *spawner = static_cast<MobSpawnerBlockActor *>(actor)->mSpawner.get();
-                    if (spawner) {
-                        spawner->setEntityId(ActorDefinitionIdentifier(
-                            s == &hardSpawner ? (key % 2 ? "minecraft:blaze" : "minecraft:witch")
-                                              : (key % 3 == 0   ? "minecraft:skeleton"
-                                                 : key % 3 == 1 ? "minecraft:spider"
-                                                                : "minecraft:zombie")));
-                        ++spawns;
-                    } else
-                        ++missed;
                 } else
                     ++missed;
             }

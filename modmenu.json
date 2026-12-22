@@ -497,12 +497,41 @@
                 "format": "%.0f"
               },
               {
+                "key": "lighting",
+                "label": "Interior lighting"
+              }
+            ]
+          },
+          {
+            "title": "Spawners",
+            "options": [
+              {
                 "key": "spawners",
                 "label": "Generate monster spawners"
               },
               {
-                "key": "lighting",
-                "label": "Interior lighting"
+                "key": "zombiesOnlyWithUndead",
+                "label": "Zombies only when Undead Apocalypse is loaded (overrides choices below)"
+              },
+              {
+                "key": "allowZombie",
+                "label": "Allow zombies"
+              },
+              {
+                "key": "allowSkeleton",
+                "label": "Allow skeletons"
+              },
+              {
+                "key": "allowSpider",
+                "label": "Allow spiders"
+              },
+              {
+                "key": "allowBlaze",
+                "label": "Allow blazes"
+              },
+              {
+                "key": "allowWitch",
+                "label": "Allow witches (requires Undead Apocalypse)"
               }
             ]
           }
