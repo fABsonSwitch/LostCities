@@ -4,6 +4,7 @@ Use Windows x64, Visual Studio C++ tools, clang-cl, xmake 3.1.3 and Python 3.11 
 
 ```powershell
 python tools/menu.py
+python tests/data.py
 xmake f -P . -a x64 -m release -p windows --target_type=client -y
 xmake -P . -y
 python tools/package.py client
@@ -12,7 +13,7 @@ xmake -P . -y
 python tools/package.py server
 ```
 
-Package each target before configuring the next one. Both use the same build directory. The packaging script selects the DLL, manifest, settings, catalog, attribution and original icon by name. It checks those bytes inside the ZIP.
+Package each target before configuring the next one. Both use the same build directory. The packaging script selects the DLL, manifest, settings, catalog, behaviour pack, attribution and original icon by name. It checks those bytes inside the ZIP.
 
 The checked-in catalog is ready to build. To regenerate it from the corresponding Fabric file, run `python tools/import.py path/to/lostcities-fabric-26.4-26.4-13.0.1-fabric.jar`.
 
@@ -25,13 +26,72 @@ g++ -std=c++20 -O2 tests/check.cpp src/Generation.cpp -o check
 ./check
 ```
 
-The tests compare eight Java coordinate fixtures, exercise 207 parts and generate each of 686 chunks twice under controlled height inputs. These tests do not launch Minecraft.
+The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 686 sample chunks twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 42 settings.
 
-## Scope of the port
+## Dedicated server verification
 
-- The normal Overworld multinoise decoration hook runs after the original decoration call. Each plan writes inside one chunk. The exact callback timing, lighting, scheduled block updates, structure collisions and save persistence require in-game checks.
-- The city centre and radius streams follow the supplied Java implementation. Bedrock terrain, streets, bridge and highway routing, rail networks, damage, biome adjustments and floor selection have independent implementations. Larger layouts can be interrupted at city edges.
-- Template conversion handles common Bedrock block names and a subset of states. Unsupported registry entries fall back to stone. The catalog includes parts that are not yet selected by the planner. Custom Java block entity data and loot pools are incomplete.
-- The specialised landscapes reshape Overworld chunks. There is no separate dimension, bed teleporter, Nether generator, Java editor, custom spawn search or Fabric API.
-- The ModMenuBE adapter uses the JSON configuration schema. Runtime dropdown behaviour, deferred chest rolls with and without TACZ, spawner initialization, concurrent exploration and multiplayer remain unverified.
-- Startup logs identify the selected profile. Shutdown counters report generated chunks, assigned tables, configured spawners and missing block actors. A table assignment alone does not prove that a weapon appeared.
+The local harness runs Bedrock Dedicated Server 1.26.60.6 with LeviLamina 26.60.14 on Windows x64. Each profile gets its own world with seed 276, simulation distance 4, view distance 6 and an empty allow list. Network listeners are restricted to loopback. No player participates.
+
+For the profile runs, keep the shipped settings except for the profile and `spawnCity=true`. This forces a district near the test area. It does not measure the frequency of natural cities. After startup run the following on the console, waiting for terrain generation between the first and second lines.
+
+```text
+tickingarea add circle 8 72 8 3 citycheck
+lostcities stats
+lostcities debug
+lostcities locate
+tickingarea remove citycheck
+stop
+```
+
+Require a clean shutdown, positive chunk count and zero missing block actors. The Safe profile should have zero loot assignments and spawners. The shutdown counters include terrain generated outside the requested area.
+
+### Three-dimension fixture
+
+Use a new world with the following overrides and MoreDimensions 0.16.0. These deliberately dense settings exercise chest and spawner setup.
+
+```json
+{
+  "spawnCity": true, "spawnMode": "building", "dimension": true, "nether": true,
+  "building": 100, "craters": 0, "miniCraters": 0, "parks": 0,
+  "emptyBuilding": 0, "emptyChest": 0, "complexes": 0, "ruins": 0
+}
+```
+
+Load the Overworld area above and add the two areas below. Wait for the chunks before running the block and loot checks.
+
+```text
+execute in nether run tickingarea add circle 8 50 8 2 ncheck
+execute in lostcities:lostcity run tickingarea add circle 8 72 8 2 special
+execute in nether run testforblock 8 31 5 rail
+execute in lostcities:lostcity run testforblock 8 54 5 rail
+testforblock 8 54 5 rail
+testforblock 1 54 7 golden_rail
+testforblock 8 54 15 rail
+loot spawn 20 90 20 loot "chests/fabs_lostcities/city"
+loot spawn 20 90 20 loot "chests/fabs_lostcities/rail_dungeon"
+setblock 24 72 24 diamond_block
+execute in nether run tickingarea remove ncheck
+execute in lostcities:lostcity run tickingarea remove special
+tickingarea remove citycheck
+stop
+```
+
+The fresh run selected a spawn at (-8, 72, -8). It processed 342 chunks, assigned 329 deferred loot tables and configured 842 spawners with no missing actors. Both loot commands produced items. On restart, load the Overworld area again and run `testforblock 24 72 24 diamond_block`. The marker should survive and spawn selection should be skipped.
+
+## Editor
+
+Operators can inspect `listparts` and `palette` under `/lostcities`. Placement starts at the northwest corner of the current chunk at the command origin’s Y coordinate. Use an empty volume in a disposable world. A preflight check rejects occupied destinations.
+
+- `exportpart <id>` saves six layers of 16 × 16 blocks under `config/editor`. IDs allow lowercase ASCII letters, digits and underscores. Existing exports are protected.
+- `update` validates the exported parts and loads them into the running catalog. Repeat after a restart.
+- `createpart <id>` places a part. `createbuilding <id>` assembles a building. `editpart <id>` also records a location and `resumeedit` reports that location.
+- `locatepart <id>` predicts a nearby template in loaded chunks using a flat height estimate. `saveprofile` copies the current settings to the editor folder.
+
+The native run placed a six-layer export, verified a block within it and placed `building1`. Repeating the placements over occupied blocks returned the expected refusal.
+
+## Compatibility boundaries
+
+- The Java centre and radius fixtures match. Bedrock terrain, biome classification, route planning, station spacing, district height, damage and scattered structures can differ on the same seed. A template passing the interpreter test does not guarantee natural placement in every profile.
+- The port maps common facing, slope, door, stair and rail states. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
+- The client and server builds export both the mod entry point and the LeviLamina memory operator marker. All 41 imported LeviLamina symbols resolved on each target. These checks cannot establish client stability.
+- ModMenuBE interaction, actual player arrival, bed travel, spawner behaviour with players nearby, TACZ drops, multiplayer exploration and long-running performance remain unverified. The dedicated server checks do not measure client frame times or show visual terrain seams.

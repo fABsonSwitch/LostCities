@@ -12,8 +12,9 @@
 
 Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
 
-**Development build · 0.1.0**
-The Windows client and dedicated server builds compile. World generation and save compatibility still need in-game verification. Use a separate instance and a disposable world. No stable release is available.
+**0.2.0 · In development**
+
+The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
 
 ## World generation
 
@@ -43,11 +44,25 @@ Settings are shared across worlds in the same installation. They apply as new te
 | Ruin chance | 5% |
 | Large / small explosion chances | 0.2% / 3% |
 
-The [settings file](defaults.json) lists every default. **City at world origin** forces a centre at chunk 0, 0. It does not relocate the player.
+The [settings file](defaults.json) lists every default. **City at world origin** forces a centre at chunk 0, 0. **New world spawn** separately requests a street, a building or the wilderness. The search checks for a solid floor and two clear blocks. It keeps the original spawn if the requested terrain is unavailable. Existing saves keep their spawn.
+
+## Railways and districts
+
+City blocks can contain houses, high-rises, shopping centres, libraries and parks. Elevated highways cross the street grid. Railway lines use the original junction, platform and slope templates. Underground stations have stairs to street level. Bridges, rail dungeons, roadside buildings and scattered wilderness structures use separate placement rules.
+
+## Optional dimensions
+
+Nether cities and the separate city dimension are both off by default. Nether generation adapts building heights to the lower ceiling. The separate dimension needs [MoreDimensions](https://github.com/LiteLDev/MoreDimensions) 0.16.0 on the host. Keep the same dimension setup when reopening a world.
+
+The experimental crossing uses a bed over two diamond blocks. Place a skull or head at either end and two along each side, leaving the corners free. The foundation block is configurable. The server checks for a safe landing before moving a player. Player travel still needs in-game verification.
+
+## Operator tools
+
+Use `/lostcities help` for the complete command list. `/lostcities locate` finds a planned city centre. `/lostcities map` shows the nearby layout and `/lostcities stats` reports activity since startup. The [editor notes](DEVELOPMENT.md#editor) cover template export and placement.
 
 ## TACZ loot
 
-City chests use deferred Bedrock loot tables. The optional `tacz_loot_integration` companion can process them through its standard chest path when TACZ and vanilla chest loot are enabled. Set weapon and ammo probabilities in the companion. LostCities never rolls a second gun reward. Without the companion, the same chests use Bedrock loot.
+City chests use deferred Bedrock loot tables. The optional `tacz_loot_integration` companion can process them through its standard chest path when TACZ and vanilla chest loot are enabled. Set weapon and ammo probabilities in the companion. LostCities never rolls a second gun reward. Without the companion, the same chests use Bedrock loot. The included behaviour pack supplies the city and rail dungeon tables. Weapon drops with the client companion still need verification.
 
 ## Development
 

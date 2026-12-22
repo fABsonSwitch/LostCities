@@ -4,6 +4,7 @@
     "version": "${modVersion}",
     "type": "native",
     "platform": "${modPlatform}",
+    "optionalDependencies": [{"name":"more-dimensions","version":"=0.16.0"}],
     "author": "fABs",
     "description": "fABs LostCities | Procedural cities, ruins and railways for the Overworld",
     "modmenu": {"links": {"source": "https://github.com/fABsonSwitch/LostCities"}}

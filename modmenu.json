@@ -123,6 +123,57 @@
               {
                 "key": "scattered",
                 "label": "Roadside buildings and wilderness structures"
+              },
+              {
+                "key": "spawnMode",
+                "label": "New world spawn",
+                "choices": [
+                  {
+                    "value": "vanilla",
+                    "label": "Profile default"
+                  },
+                  {
+                    "value": "city",
+                    "label": "City street"
+                  },
+                  {
+                    "value": "building",
+                    "label": "Inside a building"
+                  },
+                  {
+                    "value": "wilderness",
+                    "label": "Outside the city"
+                  }
+                ]
+              },
+              {
+                "key": "spawnRadius",
+                "label": "New world spawn search radius (chunks)",
+                "min": 4,
+                "max": 64,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "nether",
+                "label": "Generate cities in the Nether"
+              }
+            ]
+          },
+          {
+            "title": "Lost city dimension",
+            "options": [
+              {
+                "key": "dimension",
+                "label": "Register lostcities:lostcity (requires MoreDimensions 0.16.0)"
+              },
+              {
+                "key": "dimensionOnly",
+                "label": "Generate cities only in the separate dimension"
+              },
+              {
+                "key": "bedBase",
+                "label": "Block under both halves of the ritual bed"
               }
             ]
           },
@@ -182,6 +233,54 @@
                 "label": "Blocks between streets (chunks)",
                 "min": 3,
                 "max": 8,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "primarySpacing",
+                "label": "Primary street spacing (chunks)",
+                "min": 4,
+                "max": 32,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "primaryChance",
+                "label": "Optional primary street chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "tertiaryChance",
+                "label": "Short side street chance (%)",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "bridgeMax",
+                "label": "Maximum primary bridge length (chunks)",
+                "min": 1,
+                "max": 24,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "railXSpacing",
+                "label": "East-west railway spacing (chunks)",
+                "min": 4,
+                "max": 48,
+                "step": 1,
+                "format": "%.0f"
+              },
+              {
+                "key": "railZSpacing",
+                "label": "North-south railway spacing (chunks)",
+                "min": 4,
+                "max": 48,
                 "step": 1,
                 "format": "%.0f"
               },

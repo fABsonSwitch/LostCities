@@ -1,6 +1,7 @@
 #include <ll/api/mod/RegisterHelper.h>
 #include <ll/api/memory/Hook.h>
 #include <mc/world/level/levelgen/v1/OverworldGeneratorMultinoise.h>
+#include <mc/world/level/levelgen/v1/NetherGenerator.h>
 #include <mc/world/level/chunk/LevelChunk.h>
 #include <mc/world/level/BlockSource.h>
 #include <mc/world/level/Level.h>
@@ -18,7 +19,17 @@
 #include <fstream>
 #include <mc/world/level/biome/Biome.h>
 #include <atomic>
-#include "City.h"
+#include "Placement.h"
+#include <ll/api/command/CommandHandle.h>
+#include <ll/api/command/CommandRegistrar.h>
+#include <ll/api/event/EventBus.h>
+#include <ll/api/event/command/ServerCommandRegisterEvent.h>
+#include <mc/server/commands/CommandOrigin.h>
+#include <mc/server/commands/CommandOutput.h>
+#include <mc/server/commands/CommandOutputParameter.h>
+#include <mc/server/commands/CommandPermissionLevel.h>
+#include <mc/world/level/dimension/Dimension.h>
+#include <chrono>
 
 namespace lost {
 namespace fs = std::filesystem;
@@ -29,7 +40,11 @@ struct Runtime {
 };
 static std::atomic<std::shared_ptr<Runtime const>> live;
 static std::atomic_uint generated{}, chests{}, spawns{}, missed{};
+static void commands();
+static void beginTravel();
+static void endTravel();
 class Host {
+    ll::event::ListenerPtr listener;
     ll::mod::NativeMod &mod = *ll::mod::NativeMod::current();
 
   public:
@@ -38,8 +53,7 @@ class Host {
         return self;
     }
     auto &log() { return mod.getLogger(); }
-    bool load() { return true; }
-    bool enable() {
+    bool load() {
         try {
             auto dir = mod.getModDir();
             fs::create_directories(mod.getConfigDir());
@@ -51,23 +65,42 @@ class Host {
             auto r = std::make_shared<Runtime>(Json::parse(std::ifstream(dir / "catalog.json")), j);
             log().info("fABs LostCities | profile={} enabled={} parts={}", r->cfg.profile, r->cfg.enabled,
                        r->catalog.data.at("parts").size());
+            listener =
+                ll::event::EventBus::getInstance().emplaceListener<ll::event::ServerCommandRegisterEvent>(
+                    [](auto &) {
+                        commands();
+                        Host::get().log().info("Registered /lostcities");
+                    });
             live.store(r);
+            if (r->cfg.dimension || r->cfg.spawnMode != "vanilla")
+                beginTravel();
             return true;
         } catch (std::exception const &e) {
             log().error("Cannot load LostCities: {}", e.what());
             return false;
         }
     }
+    bool enable() { return live.load() != nullptr || load(); }
     bool disable() {
+        if (listener)
+            ll::event::EventBus::getInstance().removeListener(listener);
+        endTravel();
         live.store(nullptr);
         log().info("Chunks={} loot tables={} spawners={} missed actors={}", generated.load(), chests.load(),
                    spawns.load(), missed.load());
         return true;
     }
 };
-static Block const *lookup(string raw) {
+static Block const *lookup(string raw, int turns) {
     if (raw.starts_with("minecraft:"))
         raw.erase(0, 10);
+    if (auto sep = raw.find('@'); sep != string::npos) {
+        auto metadata = std::stoi(raw.substr(sep + 1));
+        if (auto state = Block::tryGetFromRegistry(HashedString("minecraft:" + raw.substr(0, sep)),
+                                                   static_cast<ushort>(metadata)))
+            return &*state;
+        return nullptr;
+    }
     auto name = raw.substr(0, raw.find('['));
     static std::map<string, string> const aliases = {{"bricks", "brick_block"},
                                                      {"powered_rail", "golden_rail"},
@@ -85,25 +118,7 @@ static Block const *lookup(string raw) {
     if (raw.find("type=double") != string::npos)
         name = "smooth_stone";
     HashedString id("minecraft:" + name);
-    ushort meta = 0;
-    auto has = [&](char const *sub) { return raw.find(sub) != string::npos; };
-    if (name.ends_with("_stairs"))
-        meta = (has("west") ? 1 : has("south") ? 2 : has("north") ? 3 : 0) + (has("half=top") ? 4 : 0);
-    else if (name == "ladder" || name == "chest")
-        meta = has("south") ? 3 : has("west") ? 4 : has("east") ? 5 : 2;
-    else if (name == "rail" || name == "golden_rail") {
-        meta = has("east_west")         ? 1
-               : has("ascending_east")  ? 2
-               : has("ascending_north") ? 4
-               : has("ascending_south") ? 5
-               : has("south_east")      ? 6
-               : has("south_west")      ? 7
-               : has("north_west")      ? 8
-               : has("north_east")      ? 9
-                                        : 0;
-        if (has("powered=true"))
-            meta += 8;
-    }
+    ushort meta = static_cast<ushort>(stateData(name, raw, turns));
     if (meta)
         if (auto v = Block::tryGetFromRegistry(id, meta))
             return &*v;
@@ -113,41 +128,62 @@ static Block const *lookup(string raw) {
         return &*v;
     return nullptr;
 }
+} // namespace lost
+#include "Travel.inc"
+namespace lost {
+#include "Commands.inc"
 static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biome const &biome) {
-    if (!r.cfg.enabled || int(source.getDimensionId()) != 0 || source.getLevel().isClientSide())
+    if (!r.cfg.enabled || !managed(int(source.getDimensionId()), r.cfg) || source.getLevel().isClientSide())
         return;
     auto c = r.cfg;
+    bool nether = int(source.getDimensionId()) == 1;
+    if (nether) {
+        c.ground = 48;
+        c.high = std::min(c.high, 8);
+        c.low = std::min(c.low, c.high);
+        c.cellars = std::min(c.cellars, 2);
+        c.scattered = c.flood = c.spheres = c.floating = c.cave = c.desert = c.monorail = false;
+        c.bridges = false;
+    }
     int x = lc.mPosition->x, z = lc.mPosition->z;
     Key seed = source.getLevel().getSeed();
+    auto const &biomeName = biome.mHash->getString();
+    auto has = [&](char const *token) { return biomeName.find(token) != string::npos; };
+    c.desertPalette = c.desert || has("desert") || has("badlands") || has("mesa");
+    c.shoreBiome = has("ocean") || has("river") || has("beach");
+    c.deepOcean = has("deep") && has("ocean");
+    if (c.profile != "onlycities" && !nether)
+        c.biomeFactor = has("river") ? .3f : has("ocean") ? .1f : 1.f;
     Plan p(c, seed, x, z);
     bool wild = !p.city && !p.highX && !p.highZ && !p.railX && !p.railZ && !c.cave && !c.floating &&
                 !c.spheres && !c.desert && !c.flood;
-    if (wild && !(p.hub && c.railways && p.dz == -1 && abs(p.dx) == p.radius + 1) &&
-        (!c.scattered ||
-         (p.key % 250 != 0 && hash(seed, x - mod(x, 2), z - mod(z, 2), 25) % 80 != 0 && p.dz != 1)))
+    if (wild && !(c.bridges && (p.primaryX || p.primaryZ)) &&
+        !(c.railways && mod(z + 1, c.railXSpacing) == 0 && p.key % 10 == 0) &&
+        (!c.scattered || (!r.catalog.scatter(seed, x, z).candidate && p.dz != 1)))
         return;
     std::array<int, 256> heights;
     for (int i = 0; i < 256; i++)
-        heights[i] = source.getHeightmapPos(BlockPos(x * 16 + i % 16, 0, z * 16 + i / 16)).y;
+        heights[i] = nether ? 106 : source.getHeightmapPos(BlockPos(x * 16 + i % 16, 0, z * 16 + i / 16)).y;
     Tile tile;
-    c.desertPalette = c.desert || biome.mHash->getString().find("desert") != string::npos;
+
     r.catalog.generate(tile, c, seed, x, z, heights, p);
     if (tile.bottom > tile.top)
         return;
-    std::unordered_map<string const *, Block const *> palette;
-    auto resolve = [&](string const *s) {
-        auto [it, fresh] = palette.try_emplace(s, nullptr);
+    std::array<std::unordered_map<string const *, Block const *>, 4> palette;
+    auto resolve = [&](string const *s, int turns = 0) {
+        auto [it, fresh] = palette[turns].try_emplace(s, nullptr);
         if (fresh)
-            it->second = lookup(*s);
+            it->second = lookup(*s, turns);
         return it->second;
     };
-    for (int y = tile.bottom; y <= tile.top; ++y)
+    const int top = std::min(tile.top, int(source.getMaxHeight()) - 1);
+    for (int y = std::max(tile.bottom, int(source.getMinHeight())); y <= top; ++y)
         for (int v = 0; v < 16; v++)
             for (int u = 0; u < 16; u++) {
                 auto s = tile.at(u, y, v);
                 if (!s)
                     continue;
-                auto block = resolve(s);
+                auto block = resolve(s, tile.rotation[(y + 64) * 256 + v * 16 + u]);
                 if (!block)
                     continue;
                 auto const &id = block->getTypeName();
@@ -173,11 +209,8 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                 auto key = hash(seed, pos.x, pos.z, y + 64);
                 if (actor && container && actor->getType() == BlockActorType::Chest) {
                     // Leave filling and TACZ eligibility to the normal deferred loot pipeline.
-                    static string const tables[] = {"loot_tables/chests/simple_dungeon.json",
-                                                    "loot_tables/chests/abandoned_mineshaft.json",
-                                                    "loot_tables/chests/stronghold_corridor.json"};
-                    static_cast<ChestBlockActor *>(actor)->setLootTable(tables[key % 3],
-                                                                        int(key & 0x7fffffff) | 1);
+                    auto path = lootPath(r.catalog, divFloor(y - c.ground, 6), tile.railDungeon, key);
+                    static_cast<ChestBlockActor *>(actor)->setLootTable(path, int(key & 0x7fffffff) | 1);
                     ++chests;
                 } else if (actor && monster && actor->getType() == BlockActorType::MobSpawner) {
                     auto *spawner = static_cast<MobSpawnerBlockActor *>(actor)->mSpawner.get();
@@ -201,6 +234,19 @@ LL_AUTO_TYPE_INSTANCE_HOOK(CityPost, ll::memory::HookPriority::Low, OverworldGen
                            Biome const &biome, LevelChunk &lc, BlockSource &source, Random &random) {
     origin(biome, lc, source, random);
     if (auto r = live.load()) {
+        try {
+            decorate(*r, lc, source, biome);
+        } catch (std::exception const &e) {
+            if (live.compare_exchange_strong(r, nullptr))
+                Host::get().log().error("City generation stopped: {}", e.what());
+        }
+    }
+}
+LL_AUTO_TYPE_INSTANCE_HOOK(NetherCityPost, ll::memory::HookPriority::Low, NetherGenerator,
+                           &NetherGenerator::$decorateWorldGenPostProcess, void, Biome const &biome,
+                           LevelChunk &lc, BlockSource &source, Random &random) {
+    origin(biome, lc, source, random);
+    if (auto r = live.load(); r && r->cfg.nether) {
         try {
             decorate(*r, lc, source, biome);
         } catch (std::exception const &e) {
