@@ -30,6 +30,8 @@ struct Journey {
     BlockPos bed;
     std::array<std::shared_ptr<LevelChunk>, 9> tickets;
     int age = 0;
+    size_t cursor = 0;
+    bool waiting = false;
 };
 static std::map<int64_t, Journey> trips;
 static std::vector<ll::event::ListenerPtr> travelEvents;
@@ -228,31 +230,37 @@ static bool advance(Level &level, int64_t uid, Journey &j) {
                                              ChunkSource::LoadMode::Deferred, false);
         return false;
     }
-    if (j.age % 5)
-        return false;
     auto loaded = source.getAvailableChunk(center);
     if (!loaded || loaded->mLoadState->load() != ChunkState::Loaded)
         return false;
-    for (int rad = 0; rad <= 12; rad++)
-        for (int u = -rad; u <= rad; u++)
-            for (int v = -rad; v <= rad; v++) {
-                if (std::max(abs(u), abs(v)) != rad)
-                    continue;
-                BlockPos pos(j.bed.x + u, j.bed.y, j.bed.z + v);
-                if (!region.hasChunksAt(pos, 1, false))
-                    continue;
-                auto chunk = source.getAvailableChunk(ChunkPos(pos));
-                if (!chunk || chunk->mLoadState->load() != ChunkState::Loaded)
-                    continue;
-                int top = std::min(317, region.getHeightmapPos(pos).y);
-                for (int y = top; y >= -60; --y) {
-                    pos.y = y;
-                    if (!safeFloor(region, pos))
-                        continue;
-                    player.teleport(Vec3(pos.x + .5f, float(y + 1), pos.z + .5f), DimensionType(j.target));
-                    return true;
-                }
-            }
+    // A void destination can cost 236,250 collision probes per traveller.
+    // Spread the search over ticks and retry skipped columns only while loading.
+    auto const &columns = landingColumns();
+    for (int budget = 0; budget < 8 && j.cursor < columns.size(); ++budget) {
+        auto [u, v] = columns[j.cursor++];
+        BlockPos pos(j.bed.x + u, j.bed.y, j.bed.z + v);
+        auto chunk = source.getAvailableChunk(ChunkPos(pos));
+        if (!chunk || chunk->mLoadState->load() != ChunkState::Loaded || !region.hasChunksAt(pos, 1, false)) {
+            j.waiting = true;
+            continue;
+        }
+        int top = std::min(int(region.getMaxHeight()) - 3, region.getHeightmapPos(pos).y);
+        int bottom = std::max(-60, int(region.getMinHeight()));
+        for (int y = top; y >= bottom; --y) {
+            pos.y = y;
+            if (!safeFloor(region, pos))
+                continue;
+            player.teleport(Vec3(pos.x + .5f, float(y + 1), pos.z + .5f), DimensionType(j.target));
+            return true;
+        }
+    }
+    if (j.cursor < columns.size())
+        return false;
+    if (j.waiting) {
+        j.cursor = 0;
+        j.waiting = false;
+        return false;
+    }
     player.sendMessage("No safe landing was found. You have stayed here.");
     return true;
 }

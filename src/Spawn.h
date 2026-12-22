@@ -3,6 +3,19 @@
 #include <optional>
 
 namespace lost {
+inline auto const &landingColumns() {
+    static constexpr auto columns = [] {
+        std::array<std::pair<int, int>, 625> result{};
+        int index = 0;
+        for (int r = 0; r <= 12; r++)
+            for (int u = -r; u <= r; u++)
+                for (int v = -r; v <= r; v++)
+                    if (u == r || u == -r || v == r || v == -r)
+                        result[index++] = {u, v};
+        return result;
+    }();
+    return columns;
+}
 struct SpawnCandidate {
     int x, z;
 };

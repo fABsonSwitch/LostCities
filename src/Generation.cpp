@@ -10,7 +10,7 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
     bool waterway = heights[136] <= 63;
 
     bool sphere = c.spheres && p.hub;
-    int radius = (p.radius + 1) * 16;
+    int radius = int(p.dome.radius);
     bool city = p.city;
     constexpr int ddx[] = {0, 1, 0, -1}, ddz[] = {-1, 0, 1, 0};
     auto edges = [&](bool highwayMode) {
@@ -68,7 +68,7 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
             return;
         int min = *std::min_element(heights.begin(), heights.end()),
             max = *std::max_element(heights.begin(), heights.end());
-        auto site = scatter(seed, x, z);
+        auto site = scatter(seed, x, z, c.deepOcean, &c);
         if (c.deepOcean && waterway && scattered(site, true, 0) == "oilrig") {
             int ox = x - site.u, oz = z - site.v;
             for (int i = 0; i < 4; ++i) {
@@ -87,32 +87,17 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
         }
         if (waterway || c.shoreBiome || max > 270)
             return;
-        string name;
-        // Anchor services to real straight segments. Both restaurant
-        // halves use the same roadside origin, even west of chunk zero.
-        int slot = mod(x, 16), anchor = x - slot;
-        if (slot <= 2 && max - min <= 12 && max <= g + 9) {
-            bool straight = true;
-            for (int i = 0; i < 3; i++) {
-                Plan lot(c, seed, anchor + i, z);
-                if (lot.city || lot.railX || lot.railZ || lot.highX || lot.highZ ||
-                    highwayAt(c, seed, anchor + i, z - 1) != 1)
-                    straight = false;
-            }
-            if (straight)
-                name = slot == 0   ? "highway_gas_station"
-                       : slot == 1 ? "highway_restaurant"
-                                   : "highway_restaurant_parking";
-        }
-        if (!name.empty()) {
-            for (int h = min - 1; h < g + 8; h++)
-                stamp(t, pal, "roadside_supports", h, k);
-            stamp(t, pal, name, g + 8, k, 0, true);
-            return;
-        }
-        name = scattered(site, false, max - min);
+        auto name = scattered(site, false, max - min);
         if (name.empty())
             return;
+        if (name.starts_with("highway_")) {
+            if (max > g + 9)
+                return;
+            for (int h = min - 1; h < g + 8; h++)
+                stamp(t, pal, "roadside_supports", h, site.key, site.turn);
+            stamp(t, pal, name, g + 8, site.key, site.turn, true);
+            return;
+        }
         int offset = data.at("scattered").at(name).value("heightoffset", 0);
         stamp(t, pal, name, max + offset, k);
         return;
@@ -121,8 +106,8 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
     bool tunnel = highway && !city && heights[136] > g + 18;
     for (int i = 0; i < 256; i++) {
         int u = i % 16, v = i / 16, h = heights[i];
-        int xx = p.dx * 16 + u - 8, zz = p.dz * 16 + v - 8;
-        int d = xx * xx + zz * zz;
+        int xx = x * 16 + u - p.dome.x, zz = z * 16 + v - p.dome.z;
+        int d = sphere ? xx * xx + zz * zz : 0;
         auto fill = [&](int lo, int hi, string const &block) {
             for (int y = lo; y <= hi; ++y)
                 t.put(u, y, v, block);
@@ -151,8 +136,13 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
             int lo = int(std::sqrt(std::max(0, (radius - 2) * (radius - 2) - d)));
             fill(g + 1, g + lo, air);
             fill(g + lo, g + top, glass);
-            if (c.floating)
-                fill(g - top, g - lo, glass);
+            fill(g - top, g - lo, brick);
+            if (c.floating) {
+                fill(g + top + 1, std::max(g + top + 8, h + 1), air);
+                if (!city && lo > 1)
+                    fill(std::max(g - lo + 1, g - 8), g, rock);
+            } else
+                fill(g + top + 1, g + top + 30, air);
         }
         if (bridge && (u == 3 || u == 12) && (v == 3 || v == 12))
             fill(48, g + 7, brick);
@@ -186,7 +176,7 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
                         stamp(t, pal, select("fronts", mix(k + side)), g + 1, k, (side + 1) % 4);
                 }
         } else if (buildingLot(c, seed, x, z, p)) {
-            building(t, c, seed, x, z, k);
+            building(t, c, seed, x, z, k, {}, &heights);
         } else if (mix(k + 6) % 100 < c.parks) {
             stamp(t, pal, select("parks", mix(k)), g, k);
         } else if (mix(k + 7) % 100 < c.fountainChance) {
@@ -217,23 +207,21 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
     if (rail) {
         int y = c.baseY - 18;
         int delta = p.stationDelta;
-        auto stationSeed = seed + Key(z) * 2600003897ULL + Key(x - delta) * 43600002517ULL;
-        BuildingRandom style(stationSeed, 0, 0);
-        bool surface = false;
-        if (p.railX && !p.railZ && c.stations && c.surfaceStations && !c.flood && c.railXSpacing >= 6 &&
-            std::abs(delta) <= 2) {
-            Plan center(c, seed, x - delta, z);
-            surface = center.city && !center.highX && !center.highZ && style.chance() < .5f;
-        }
+        auto platform = p.railX && !p.railZ && !p.railEnd ? platformAt(c, seed, x, z, delta) : Platform{};
         if (p.railX && p.railZ) {
             stamp(t, pal, p.railBend ? "rails_bend" : "rails_3split", y, k, 0, false, false, p.railMirror);
-        } else if (surface) {
+        } else if (p.railEnd) {
+            stamp(t, pal, "rails_horizontal_end", y, k, 0, false, false, p.railEnd > 0);
+        } else if (platform.extension) {
+            stamp(t, pal, platform.surface ? "station_open" : "station_underground", platform.surface ? g : y,
+                  k);
+        } else if (platform.surface && platform.distance <= 2) {
             if (!delta)
-                stamp(t, pal, style.chance() >= .5f ? "station_openroof" : "station_open", g, k);
+                stamp(t, pal, platform.roof ? "station_openroof" : "station_open", g, k);
             else {
                 // The two Java ramp pieces rise twelve and six blocks.
                 // Mirror east/west without swapping the three tracks.
-                bool outer = std::abs(delta) == 2;
+                bool outer = platform.distance == 2;
                 stamp(t, pal, outer ? "rails_down2" : "rails_down1", outer ? y : y + 12, k, 0, false, false,
                       delta > 0);
             }
@@ -258,7 +246,7 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
                 }
             }
         }
-        if (p.railX && !p.railZ && p.tracks < 3) {
+        if (p.railX && !p.railZ && !p.railEnd && p.tracks < 3) {
             for (int lane : {5, 7, 9}) {
                 if ((p.tracks == 1) == (lane == 7))
                     continue;
@@ -279,22 +267,36 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
         if (segment.name == "bend" || segment.name == "t")
             shape += "_" + segment.name;
         stamp(t, pal, shape, g + 8, k, segment.name == "end" ? int(p.highZ) : segment.turns);
+        if (c.scattered && !tunnel && !bridge && !c.shoreBiome) {
+            for (int d = 0; d < 4; d++) {
+                auto site = scatter(seed, x + ddx[d], z + ddz[d], false, &c);
+                if (!site.candidate || !site.name.starts_with("highway_") || site.turn != (d + 2) % 4)
+                    continue;
+                for (int i = 0; i < 16; i++)
+                    for (int h = g + 9; h <= t.top; h++) {
+                        int u = d == 1 ? 15 : d == 3 ? 0 : i, v = d == 0 ? 0 : d == 2 ? 15 : i;
+                        auto s = t.at(u, h, v);
+                        if (s && s->ends_with("iron_bars"))
+                            t.put(u, h, v, air);
+                    }
+            }
+        }
         if (!tunnel && !c.floating)
             for (int j : {2, 13})
                 for (int y = g; y < g + 8; y++)
                     t.put(j, y, j, brick);
     }
-    if (p.monoX || p.monoZ)
-        stamp(t, pal,
-              (p.dx == 0 && p.dz == 0) ? "monorails_station"
-              : p.monoX && p.monoZ     ? "monorails_both"
-                                       : "monorails_vertical",
-              g + 28, k, p.monoX);
+    if (p.monoStation >= 0)
+        stamp(t, pal, "monorails_station", g - 2, k, p.monoStation, true);
+    else if ((p.monoX || p.monoZ) && !(sphere && p.monoX && p.monoZ))
+        stamp(t, pal, p.monoX && p.monoZ ? "monorails_both" : "monorails_vertical", g - 2, k,
+              p.monoX && !p.monoZ, true);
     // Roll the same explosion from either side of a chunk boundary. Only
     // its source needs to be a city. The protected blocks are never replaced.
     if (c.craters == 0 && c.miniCraters == 0)
         return;
-    for (bool big : {false, true}) {
+    std::vector<Explosion> blasts;
+    for (bool big : {true, false}) {
         if (!(big ? c.craters : c.miniCraters))
             continue;
         int reach = ((big ? c.blastMax : c.smallMax) + 15) / 16;
@@ -311,34 +313,49 @@ void Catalog::generate(Tile &t, Settings const &c, Key seed, int x, int z,
                 // Centre heights use the closest available terrain sample, without
                 // forcing another chunk to load on a generation worker.
                 blast.y += 6 * c.terrainLevel(heights[std::clamp(cz, 0, 15) * 16 + std::clamp(cx, 0, 15)]);
-                static const string bars = "iron_bars";
-                for (int u = 0; u < 16; u++)
-                    for (int v = 0; v < 16; v++) {
-                        for (int y = std::max(-64, blast.y - r); y <= std::min(319, blast.y + r); y++) {
-                            auto damage = blast.damage(16 * x + u, y, 16 * z + v);
-                            if (!damage)
-                                continue;
-                            auto state = t.at(u, y, v);
-                            if (state && (*state == air || state->find("bedrock") != string::npos ||
-                                          state->find("end_portal") != string::npos ||
-                                          state->ends_with("end_gateway")))
-                                continue;
-                            if (state && (state->find("glass") != string::npos || state->ends_with("dirt") ||
-                                          state->ends_with("_sapling") || state->ends_with("_leaves")))
-                                damage *= 2.5f;
-                            auto roll = hash(k, u * 16 + v, y, big ? 156 : 157);
-                            if (double(roll >> 11) * 0x1p-53 > damage)
-                                continue;
-                            bool metal =
-                                damage < .7f && t.bars[(y + 64) * 256 + v * 16 + u] && mix(roll) % 10 < 7;
-                            bool wet = c.allowWater && !c.desert && !c.floating &&
-                                       y <= (c.flood  ? 89
-                                             : c.cave ? 32
-                                                      : 63);
-                            t.put(u, y, v, metal ? bars : wet ? water : air);
-                        }
-                    }
+                blasts.push_back(blast);
             }
     }
+    if (blasts.empty())
+        return;
+    // Java adds all overlapping blast contributions before rolling a block
+    // once. Bound scratch space and iteration to the current vertical column.
+    static const string bars = "iron_bars";
+    for (int u = 0; u < 16; u++)
+        for (int v = 0; v < 16; v++) {
+            std::array<float, 384> column{};
+            int low = 320, high = -65;
+            for (auto const &blast : blasts) {
+                double dx = blast.x + .5 - (16 * x + u), dz = blast.z + .5 - (16 * z + v);
+                double remaining = blast.radius * blast.radius - dx * dx - dz * dz;
+                if (remaining <= 0)
+                    continue;
+                int height = int(std::ceil(std::sqrt(remaining)));
+                int first = std::max(-64, blast.y - height + 1), last = std::min(319, blast.y + height);
+                low = std::min(low, first);
+                high = std::max(high, last);
+                for (int y = first; y <= last; y++)
+                    column[y + 64] += blast.damage(16 * x + u, y, 16 * z + v);
+            }
+            for (int y = low; y <= high; y++) {
+                float damage = column[y + 64];
+                if (!damage)
+                    continue;
+                auto state = t.at(u, y, v);
+                if (state && (*state == air || state->find("bedrock") != string::npos ||
+                              state->find("end_portal") != string::npos || state->ends_with("end_gateway")))
+                    continue;
+                if (state && (state->find("glass") != string::npos || state->ends_with("dirt") ||
+                              state->ends_with("podzol") || state->ends_with("_sapling") ||
+                              state->ends_with("_leaves")))
+                    damage *= 2.5f;
+                auto roll = hash(k, u * 16 + v, y, 156);
+                if (double(roll >> 11) * 0x1p-53 > damage)
+                    continue;
+                bool metal = damage < .7f && t.bars[(y + 64) * 256 + v * 16 + u] && mix(roll) % 10 < 7;
+                bool wet = c.allowWater && !c.desert && !c.floating && y <= (c.flood ? 89 : c.cave ? 32 : 63);
+                t.put(u, y, v, metal ? bars : wet ? water : air);
+            }
+        }
 }
 } // namespace lost

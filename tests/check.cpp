@@ -49,6 +49,23 @@ int main() try {
         if (signature != expected)
             throw std::runtime_error("Java highway mismatch");
     }
+    for (auto row :
+         std::array<std::array<Key, 3>, 3>{{{276, 0x4ba66ecc8b178e65ULL, 0xe6944d63c0f8a37dULL},
+                                            {Key(-79), 0xa6268c146e0ed57eULL, 0x43ea2176037dc7b2ULL},
+                                            {1234567890, 0x4ed977e73936a38dULL, 0x5c9beb180a659128ULL}}}) {
+        auto const &field = ruinField(row[0]);
+        Key heights = 1, growth = 1;
+        for (int x = -8; x <= 8; x++)
+            for (int z = -8; z <= 8; z++)
+                for (int v = 0; v < 16; v++)
+                    for (int u = 0; u < 16; u++) {
+                        heights = heights * 31 + field.cut(x, z, u, v);
+                        growth = growth * 31 + field.growth(x, z, u, v, 2);
+                    }
+        std::cout << "Ruin height and leaves " << std::hex << heights << " " << growth << std::dec << "\n";
+        if (heights != row[1] || growth != row[2])
+            throw std::runtime_error("Java ruin field mismatch");
+    }
     assert(cfg.profile == "default");
     for (int level = 0; level < 8; ++level) {
         assert(cfg.terrainLevel(74 + 8 * level) == level);
@@ -186,7 +203,9 @@ int main() try {
     for (int lane : {5, 7, 9})
         assert(isRail(next, 0, 54, lane) && isRail(next, 15, 54, lane));
     Key slopeSeed = 0;
-    while (BuildingRandom(slopeSeed + 9 * 2600003897ULL + Key(-1) * 43600002517ULL, 0, 0).chance() >= .5f)
+    while (!platformAt(tracks, slopeSeed, -1, 9, 0).surface ||
+           platformAt(tracks, slopeSeed, -2, 9, -1).extension ||
+           platformAt(tracks, slopeSeed, 0, 9, 1).extension)
         ++slopeSeed;
     for (int x = 3; x <= 7; ++x) {
         auto t = segment(x - 6, 9, slopeSeed);
@@ -196,17 +215,156 @@ int main() try {
         }
     }
     std::cout << "Rail junction and both slopes matched\n";
+    // One-sided extensions must delay both ramps, including the mirrored approach.
+    for (int dir : {-1, 1})
+        for (bool surface : {true, false}) {
+            Key seed = 0;
+            while (seed < 500) {
+                auto platform = platformAt(tracks, seed, -1 + dir, 9, dir);
+                if (platform.extension && platform.surface == surface)
+                    break;
+                ++seed;
+            }
+            assert(seed < 500);
+            auto t = segment(-1 + dir, 9, seed);
+            assert(isRail(t, 0, surface ? 72 : 54, 7) && isRail(t, 15, surface ? 72 : 54, 7));
+            if (surface) {
+                auto slope = segment(-1 + 2 * dir, 9, seed);
+                assert(isRail(slope, dir > 0 ? 0 : 15, 72, 7) && isRail(slope, dir > 0 ? 15 : 0, 66, 7));
+                auto outer = segment(-1 + 3 * dir, 9, seed);
+                assert(isRail(outer, dir > 0 ? 0 : 15, 66, 7) && isRail(outer, dir > 0 ? 15 : 0, 54, 7));
+            }
+        }
+    auto rareJson = defaults;
+    rareJson["profile"] = "rarecities";
+    Settings rare(rareJson);
+    rare.highways = false;
+    // RailChunkType ordinals, lane counts and levels from RailProbe on flat terrain.
+    for (bool sparse : {false, true}) {
+        auto const &model = sparse ? rare : tracks;
+        Key signature = 1;
+        for (int x = -96; x <= 96; x++)
+            for (int z = -96; z <= 96; z++) {
+                Plan p(model, 276, x, z);
+                int kind = 0, lanes = 0, level = 0;
+                if (p.railX || p.railZ) {
+                    level = -3;
+                    lanes = p.railZ ? (p.railX && !p.railBend ? 3 : 1) : p.tracks;
+                    if (p.railZ)
+                        kind = !p.railX ? 10 : p.railBend ? 11 : 9;
+                    else if (p.railEnd)
+                        kind = 12;
+                    else {
+                        auto platform = platformAt(model, 276, x, z, p.stationDelta);
+                        if (platform.extension)
+                            kind = platform.surface ? 3 : 4;
+                        else if (!p.stationDelta && p.city)
+                            kind = platform.surface ? 1 : 2;
+                        else if (platform.surface && platform.distance == 1)
+                            kind = 6;
+                        else if (platform.surface && platform.distance == 2)
+                            kind = 7;
+                        else
+                            kind = 8;
+                        if (kind == 1 || kind == 3)
+                            level = 0;
+                        if (kind == 6)
+                            level = -1;
+                    }
+                }
+                for (int v : {kind, lanes, level})
+                    signature = 31 * signature + v;
+            }
+        std::cout << "Rail sparse=" << sparse << " " << std::hex << signature << std::dec << "\n";
+        if (signature != (sparse ? 0xcaae0d3152b918b2ULL : 0x52978f4101809ddbULL))
+            throw std::runtime_error("Java rail planner mismatch");
+    }
+    bool left = false, right = false, absent = false;
+    for (int x = -401; x <= 399; x += 10)
+        for (int z = -401; z <= 399; z += 10) {
+            Plan p(rare, 276, x, z);
+            absent |= !p.railX;
+            if (!p.railEnd)
+                continue;
+            left |= p.railEnd == -1;
+            right |= p.railEnd == 1;
+            assert(Plan(rare, 276, x + p.railEnd, z).railX);
+            assert(!Plan(rare, 276, x - p.railEnd, z).railX);
+        }
+    assert(left && right && absent);
+    auto lots = tracks;
+    lots.doorChance = lots.building = 100;
+    lots.complexes = lots.ruins = 0;
+    lots.low = lots.high = 3;
+    lots.railways = lots.terrainLevels = false;
+    bool door = false, passage = false;
+    for (int x = -8; x < 8; x++)
+        for (int z = -8; z < 8; z++) {
+            Plan l(lots, 276, x, z), r(lots, 276, x + 1, z);
+            if (!buildingLot(lots, 276, x, z, l))
+                continue;
+            Tile a;
+            cat.generate(a, lots, 276, x, z, elevation, l);
+            auto lower = a.at(15, 72, 7);
+            if (!buildingLot(lots, 276, x + 1, z, r)) {
+                if (lower && lower->starts_with("wooden_door@")) {
+                    door = true;
+                    assert(a.at(15, 73, 7) && a.at(15, 73, 8) && *a.at(15, 73, 7) != *a.at(15, 73, 8));
+                }
+            } else if (a.at(15, 78, 7) == &air && a.at(15, 78, 8) == &air) {
+                Tile b;
+                cat.generate(b, lots, 276, x + 1, z, elevation, r);
+                assert(b.at(0, 78, 7) == &air && b.at(0, 78, 8) == &air);
+                passage = true;
+            }
+        }
+    assert(passage && door);
+    auto spaceJson = defaults;
+    spaceJson["profile"] = "space";
+    Settings space(spaceJson);
+    bool station = false;
+    for (int i = -56; i < 56; i += 16) {
+        auto dome = sphereAt(space, 276, i, 8);
+        assert(dome.x >= i * 16 - 8 && dome.x < i * 16 + 8 && dome.radius >= 50 && dome.radius < 98);
+        for (int x = i - 8; x < i + 8; ++x) {
+            Plan p(space, 276, x, 8);
+            if (p.city)
+                assert(p.dome.inside(x, 8));
+            if (p.monoStation >= 0) {
+                station = true;
+                assert(p.dome.inside(x, 8));
+            }
+        }
+    }
+    assert(station);
+    std::array<bool, 625> seen{};
+    int previous = 0;
+    for (auto [x, z] : landingColumns()) {
+        int radius = std::max(std::abs(x), std::abs(z));
+        assert(radius >= previous && radius <= 12);
+        auto index = (x + 12) * 25 + z + 12;
+        assert(!seen[index]);
+        seen[index] = true;
+        previous = radius;
+    }
+    Tile reusable;
+    reusable.put(0, -64, 0, brick, 1, true);
+    reusable.put(15, 319, 15, rock, 3, true);
+    reusable.railDungeon = true;
+    reusable.clear();
+    assert(!reusable.at(0, -64, 0) && !reusable.at(15, 319, 15) && !reusable.railDungeon &&
+           !reusable.bars.back() && !reusable.rotation.front());
+    std::cout << "Station extensions, sparse routes, doorways, domes and landing search matched\n";
     bool oil = false, cabin = false, tower = false;
     for (int x = -120; x <= 120; x++)
         for (int z = -120; z <= 120; z++) {
             auto site = cat.scatter(276, x, z);
-            if (!site.candidate || site.u || site.v)
-                continue;
-            if (cat.scattered(site, true, 0) == "oilrig") {
+            auto ocean = cat.scatter(276, x, z, true);
+            if (!ocean.u && !ocean.v && cat.scattered(ocean, true, 0) == "oilrig") {
                 oil = true;
                 for (int u = 0; u < 2; u++)
                     for (int v = 0; v < 2; v++) {
-                        auto other = cat.scatter(276, x + u, z + v);
+                        auto other = cat.scatter(276, x + u, z + v, true);
                         assert(other.u == u && other.v == v && cat.scattered(other, true, 0) == "oilrig");
                     }
             }

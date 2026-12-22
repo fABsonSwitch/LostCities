@@ -37,6 +37,9 @@ struct BuildingRandom {
 
 class RarityMap {
     std::array<unsigned char, 256> table{};
+
+  public:
+    double ox = 0, oz = 0;
     double noise(double x, double z) const {
         constexpr double f = .3660254037844386, g = .21132486540518713;
         double skew = (x + z) * f;
@@ -60,11 +63,16 @@ class RarityMap {
     }
 
   public:
-    Key seed;
+    Key seed = 0;
+    RarityMap() = default;
     explicit RarityMap(Key value) : seed(value) {
         JavaRandom random(seed);
-        for (int n = 0; n < 3; n++)
-            random.fraction();
+        init(random);
+    }
+    void init(JavaRandom &random) {
+        ox = random.fraction() * 256;
+        oz = random.fraction() * 256;
+        random.fraction();
         for (int i = 0; i < 256; i++)
             table[i] = static_cast<unsigned char>(i);
         for (int i = 0; i < 256; i++)
@@ -77,6 +85,39 @@ class RarityMap {
         return float(std::max(0., v * .1 - .2));
     }
 };
+// LostCityTerrainFeature allocates rubble, leaves, then ruin noise from
+// a single LegacyRandomSource. Each octave consumes the final nextInt(1).
+struct RuinField {
+    Key seed;
+    std::array<RarityMap, 12> layers;
+    explicit RuinField(Key value) : seed(value) {
+        JavaRandom random(seed);
+        for (auto &layer : layers) {
+            layer.init(random);
+            random.bits(31);
+        }
+    }
+    double sample(int first, double x, double z) const {
+        double total = 0, scale = 1, weight = .55;
+        for (int i = first; i < first + 4; i++) {
+            auto const &layer = layers[i];
+            total += layer.noise(x * scale + layer.ox, z * scale + layer.oz) * weight;
+            scale *= first == 4 ? 2. : .5;
+            weight *= 2;
+        }
+        return total;
+    }
+    int cut(int x, int z, int u, int v) const { return int(sample(8, x + u / 16., z + v / 16.)); }
+    int growth(int x, int z, int u, int v, int divisor) const {
+        return int(sample(4, x + u / 64., z + v / 64.) / divisor);
+    }
+};
+inline RuinField const &ruinField(Key seed) {
+    thread_local RuinField field(seed);
+    if (field.seed != seed)
+        field = RuinField(seed);
+    return field;
+}
 inline float largeFactor(Key seed, int x, int z) {
     thread_local RarityMap map(seed);
     if (map.seed != seed)

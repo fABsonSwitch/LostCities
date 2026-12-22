@@ -12,7 +12,7 @@
 
 Explore city blocks built from McJty’s original floor plans. Streets divide the skyline into neighbourhoods, railways run beneath the pavement and blast damage can cut across several buildings.
 
-**0.3.0 · In development**
+**0.4.0 · In development**
 
 The Windows dedicated server has generated and reopened disposable worlds. The client build still needs an in-game check. [Verification notes](DEVELOPMENT.md) describe the tested features and the differences from the Fabric version. No stable release is available.
 
@@ -33,7 +33,7 @@ Choose **ModMenuBE → LostCities → World generation → Generation type** bef
 
 **World compatibility**
 
-Version 0.3 changes street, highway and rail placement. Old chunks keep their previous layout, so roads may stop at the edge of explored terrain. Use a fresh world or a backup for development builds.
+Version 0.4 changes railway endpoints, doorways, ruins, roadside buildings and sphere placement. Old chunks keep their previous layout, so roads may stop at the edge of explored terrain. Use a fresh world or a backup for development builds.
 
 Settings are shared across worlds in the same installation. They apply as new terrain generates. Changing profiles mid-world can leave visible borders. The experimental terrain profiles can remove extensive areas of terrain.
 
@@ -55,7 +55,9 @@ The [settings file](defaults.json) lists every default. **City at world origin**
 
 The street grid has primary routes, secondary streets and short side roads. The intercity planner connects regional hubs and routes highways around railway corridors. Higher districts rise in six-block steps. The host can adjust the street spacing, road density, rail spacing and surface stations in ModMenuBE.
 
-City blocks can contain houses, high-rises, shopping centres, libraries and parks. Elevated highways cross the street grid. Railway lines use the original junction, platform and slope templates. Underground stations have stairs to street level. Bridges, rail dungeons, roadside buildings and scattered wilderness structures use separate placement rules.
+City blocks can contain houses, high-rises, shopping centres, libraries and parks. Elevated highways cross the street grid. Railway lines use the original junction, platform and slope templates. Stations can extend their platforms in either direction. Underground stations have stairs to street level. In Rare cities, rail lines can terminate when the next district has no connection. Bridges, rail dungeons, roadside buildings and scattered wilderness structures use separate placement rules.
+
+Buildings can share passages on matching floors. A building facing a street can have a double door. Ruins use continuous height and foliage patterns, and overlapping blasts combine their damage before a block is removed.
 
 ## Optional dimensions
 

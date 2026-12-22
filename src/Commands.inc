@@ -56,7 +56,8 @@ static void commands() {
                         "locatepart <part> | exportpart <part> | createpart <part> | "
                         "createbuilding <part> | editpart <part> | resumeedit | update");
                 if (op == "audit") {
-                    std::set<string> states;
+                    std::set<string> states = {"wooden_door@0", "wooden_door@1", "wooden_door@2",
+                                               "wooden_door@3", "wooden_door@8", "wooden_door@9"};
                     auto visit = [&](auto &&self, Json const &obj) -> void {
                         if (obj.is_object() && obj.contains("block") && obj.at("block").is_string())
                             states.insert(obj.at("block").get<string>());
@@ -139,8 +140,8 @@ static void commands() {
                             int d = u * u + v * v;
                             if (d >= best || d > 4096)
                                 continue;
-                            if (r->cfg.spheres ? (mod(x + u, 2 * r->cfg.radius + 10) ||
-                                                  mod(z + v, 2 * r->cfg.radius + 10) || !plan(u, v).hub)
+                            if (r->cfg.spheres ? (mod(x + u - (r->cfg.origin ? 0 : 8), 16) ||
+                                                  mod(z + v - (r->cfg.origin ? 0 : 8), 16) || !plan(u, v).hub)
                                 : r->cfg.large ? largeFactor(seed, x + u, z + v) < .4f &&
                                                      !(r->cfg.origin && x + u == 0 && z + v == 0)
                                                : !isCenter(r->cfg, x + u, z + v))

@@ -21,6 +21,78 @@ STUBS = {
 }
 
 
+# Supply the narrow world interface used by the original Railway bytecode.
+# The fixture has level ground, no highways and the default rail spacing.
+BASE = "mcjty.lostcities."
+WORLD = BASE + "worldgen."
+LOST = WORLD + "lost."
+PARTS = LOST + "regassets.data."
+STUBS.update({
+    BASE + "config.LostCityProfile": """
+        public class LostCityProfile {
+            public int RAILWAY_LEVEL_OFFSET=0, RAILWAY_SPACING_EAST_WEST=10, RAILWAY_SPACING_NORTH_SOUTH=10;
+            public boolean RAILWAYS_CAN_END, RAILWAYS_ENABLED=true, RAILWAY_STATIONS_ENABLED=true,
+                           RAILWAY_SURFACE_STATIONS_ENABLED=true;
+            public boolean isSpace(){return false;}
+            public boolean isSpheres(){return false;}
+        }""",
+    BASE + "varia.ChunkCoord": """
+        public record ChunkCoord(int chunkX,int chunkZ) {
+            public ChunkCoord offset(int x,int z){return new ChunkCoord(chunkX+x,chunkZ+z);}
+            public ChunkCoord west(){return offset(-1,0);}
+            public ChunkCoord east(){return offset(1,0);}
+        }""",
+    WORLD + "IDimensionInfo": """
+        public interface IDimensionInfo {
+            long getSeed();
+            mcjty.lostcities.config.LostCityProfile getProfile();
+            default mcjty.lostcities.worldgen.lost.cityassets.WorldStyle getWorldStyle(){
+                return new mcjty.lostcities.worldgen.lost.cityassets.WorldStyle();
+            }
+        }""",
+    LOST + "cityassets.WorldStyle": """
+        import mcjty.lostcities.worldgen.lost.regassets.data.PartSelector;
+        public class WorldStyle {public PartSelector getPartSelector(){return new PartSelector();}}""",
+    PARTS + "PartSelector":
+        "public class PartSelector {public RailwayParts railwayParts(){return new RailwayParts();}}",
+    PARTS + "RailwayParts": """
+        import java.util.List;
+        public class RailwayParts {
+            public List<String> stationOpen(){return List.of("station_open");}
+            public List<String> stationOpenRoof(){return List.of("station_openroof");}
+        }""",
+    LOST + "Highway": """
+        import mcjty.lostcities.config.LostCityProfile;
+        import mcjty.lostcities.varia.ChunkCoord;
+        import mcjty.lostcities.worldgen.IDimensionInfo;
+        public class Highway {
+            public static int getXHighwayLevel(ChunkCoord c,IDimensionInfo i,LostCityProfile p){return -1;}
+            public static int getZHighwayLevel(ChunkCoord c,IDimensionInfo i,LostCityProfile p){return -1;}
+        }""",
+    LOST + "BuildingInfo": """
+        import mcjty.lostcities.config.LostCityProfile;
+        import mcjty.lostcities.varia.ChunkCoord;
+        import mcjty.lostcities.worldgen.IDimensionInfo;
+        import java.util.Random;
+        public class BuildingInfo {
+            public static int getCityLevel(ChunkCoord c,IDimensionInfo i){return 0;}
+            public static LostCityProfile getProfile(ChunkCoord c,IDimensionInfo i){return i.getProfile();}
+            public static boolean isCityRaw(ChunkCoord c,IDimensionInfo i,LostCityProfile p){
+                if(!p.RAILWAYS_CAN_END) return true;
+                float sum=0;
+                for(int a=-8;a<=8;a++) for(int b=-8;b<=8;b++) {
+                    int x=c.chunkX()+a,z=c.chunkZ()+b;
+                    if(new Random(z*797003437L+x*295075153L).nextDouble()>=.001)continue;
+                    int radius=50+new Random(z*100001653L+x*295075153L).nextInt(78);
+                    double d=Math.sqrt(a*a+b*b)*16;
+                    if(d<radius) sum+=(float)((radius-d)/radius);
+                }
+                return sum>.2f;
+            }
+        }""",
+})
+
+
 def extract(jar, root):
     with zipfile.ZipFile(jar) as archive:
         meta = json.loads(archive.read("fabric.mod.json"))
@@ -31,7 +103,9 @@ def extract(jar, root):
                 continue
             if not ("/worldgen/highway/" in name or "/worldgen/street/" in name or name.endswith((
                 "/LegacySimplexNoise.class", "/QualityRandom.class", "/PerlinNoiseGenerator14.class",
-                "/CityRarityMap.class"
+                "/worldgen/lost/Railway.class", "/worldgen/lost/Railway$RailChunkInfo.class",
+                "/worldgen/lost/Railway$RailDirection.class", "/worldgen/lost/Railway$1.class",
+                "/api/RailChunkType.class", "/CityRarityMap.class", "/NoiseGeneratorSimplex.class", "/NoiseGeneratorPerlin.class"
             ))):
                 continue
             target = root / name
@@ -56,7 +130,7 @@ def main():
             path.write_text(f"package {package}; {body}", encoding="utf8")
         sources = list(root.rglob("*.java")) + list(Path(__file__).resolve().with_name("java").glob("*.java"))
         subprocess.run([javac, "-proc:none", "-cp", root, "-d", root, *sources], check=True)
-        for program in ("Compare", "Routes"):
+        for program in ("Compare", "Routes", "Ruins", "RailProbe"):
             subprocess.run([java, "-cp", root, program], check=True)
 
 

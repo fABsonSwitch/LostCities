@@ -25,6 +25,10 @@ The planner and template interpreter build independently with a C++20 compiler a
 ```sh
 g++ -std=c++20 -O2 tests/check.cpp src/Generation.cpp -o check
 ./check
+g++ -std=c++20 -O2 -pthread tests/workers.cpp src/Generation.cpp -o workers
+./workers
+g++ -std=c++20 -O2 tests/templates.cpp -o templates
+./templates
 ```
 
 The portable suite compares eight city centre and radius fixtures from the supplied Java build. It stamps all 207 parts and builds 735 sample chunks across 15 profiles twice. It checks spawn selection, rotation, powered rails, junctions, both approaches to a surface station, scattered building slope limits and oil platform boundaries. The data checks cover 37 building definitions, 14 multi-building layouts, 30 palettes, the two converted loot tables and 57 settings.
@@ -37,7 +41,7 @@ The reference checks use a trusted local copy of the Fabric JAR and a JDK that c
 python tests/reference.py path/to/lostcities-fabric-26.4-26.4-13.0.1-fabric.jar
 ```
 
-The two Java probes and the C++ test visit all coordinates from −96 through 96 on both axes with seeds 276, −79 and 1234567890. The probes fold the results into independent 64-bit checksums. All five comparisons matched over 111,747 coordinates.
+The street, distribution and highway probes and the C++ test visit all coordinates from −96 through 96 on both axes with seeds 276, −79 and 1234567890. The probes fold the results into independent 64-bit checksums. These five comparisons matched over 111,747 coordinates. Two further probes use the original noise generators and railway planner.
 
 | Comparison | Reference input |
 | --- | --- |
@@ -47,7 +51,22 @@ The two Java probes and the C++ test visit all coordinates from −96 through 96
 | Large and small explosion origins | Java Random calls from DamageArea at city level zero, before city filtering |
 | Intercity highway axes | The supplied intercity planner using an unmodified city potential and level zero |
 
+The ruin probe compares cut heights and leaf depths over 221,952 block columns across the same three seeds. The railway probe compares track count, rail type and elevation over 74,498 chunk positions on seed 276. It uses flat land with no highways and either continuous cities or a 0.1% city-centre chance. Both checks matched. The railway fixture supplies the world queries while the JAR decides the route.
+
 These checks isolate planning rules. The probes do not run the Java game, copy its terrain or compare rendered worlds. Default, Large Cities and the other profiles can still produce different final blocks in Bedrock.
+
+## Generation performance
+
+The portable Windows benchmark used MSVC x64 with optimisation enabled. Each pair ran seven times, alternating which executable ran first. The dedicated server was also running profile checks on this machine.
+
+| Median elapsed time | 0.3.0 | 0.4.0 |
+| --- | ---: | ---: |
+| 3,312 template placements, including allocation and checking | 1.240 s | 0.730 s |
+| Two workers generating 960 chunks each in opposite orders | 0.604 s | 0.193 s |
+
+The template test runs the 207 templates with 16 palette and air-handling combinations. Both versions produced checksum `27e69e5a6379a193`. The worker test compares forward and reverse generation within each version. Changes in the generated terrain and scratch storage affect the time, so the worker result cannot isolate the decoder speedup. Neither test measures client FPS, Bedrock block updates or live server tick times.
+
+The generator reuses approximately 960 KiB of tile storage per active generation worker. The editor and nested generator calls use separate storage. Bed travel checks at most eight of its 625 candidate columns per traveller per tick.
 
 ## Dedicated server verification
 
@@ -66,7 +85,7 @@ stop
 
 Require a clean shutdown, positive chunk count and zero missing block actors. The Safe profile should have zero loot assignments and spawners. The shutdown counters include terrain generated outside the requested area.
 
-A separate world with the shipped defaults and the same seed located a planned city at X −104, Z −40. Loading that area and running `execute positioned -104 72 -40 run lostcities debug` classified chunk (-7, -3) as a city. The run processed 196 chunks, assigned 37 loot tables and configured 132 spawners.
+A separate world with the shipped defaults and the same seed located a planned city at X −104, Z −40. Loading that area and running `execute positioned -104 72 -40 run lostcities debug` classified chunk (-7, -3) as a city. The development run processed 197 chunks, assigned 38 loot tables and configured 133 spawners.
 
 ### Three-dimension fixture
 
@@ -102,7 +121,7 @@ tickingarea remove citycheck
 stop
 ```
 
-The fresh run selected a spawn at (-8, 72, -8). It processed 428 chunks, assigned 334 deferred loot tables and configured 1,027 spawners with no missing actors. Both loot commands produced items. On restart, load the Overworld area again and run `testforblock 24 72 24 diamond_block`. The marker should survive and spawn selection should be skipped.
+The fresh run selected a spawn at (-8, 72, -8). It processed 431 chunks, assigned 335 deferred loot tables and configured 1,030 spawners with no missing actors. Both loot commands produced items. On restart, load the Overworld area again and run `testforblock 24 72 24 diamond_block`. The marker, exported block and both rail anchors survived the restart. Spawn selection was skipped.
 
 ## Editor
 
@@ -117,7 +136,7 @@ The native run placed a six-layer export, verified a block within it and placed 
 
 ## Compatibility boundaries
 
-- Bedrock terrain, biome classification and height samples can change city boundaries, district heights and the final appearance of roads. Station extensions, rare-city rail endings, building connections, ruins, scattered structures, sphere terrain and per-block damage remain approximations. A template passing the interpreter test does not guarantee natural placement in every profile.
-- The live registry resolved all 155 catalog entries in four rotations. That checks availability after translation. It does not confirm visual equivalence, block updates or interaction. For example, the potted cactus uses a Bedrock flower pot. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
+- Bedrock terrain, biome classification and height samples can change city boundaries, district heights and the final appearance of roads. Nonzero station elevations, terrain at the edges of neighbouring lots, door placement, debris, scattered structure terrain checks, sphere interiors and individual block damage rolls can still differ. Generators sample the current chunk to avoid forcing neighbouring terrain to load. The sphere grid shifts by eight chunks when the explicit origin city option is enabled. A template passing the interpreter test does not guarantee natural placement in every profile.
+- The live registry resolved all 161 entries including six door states in four rotations. That checks availability after translation. It does not confirm visual equivalence, block updates or interaction. For example, the potted cactus uses a Bedrock flower pot. Unsupported registry entries can fall back to stone. The editor stores Bedrock block IDs and data values. It cannot round-trip arbitrary Java block entities, data packs or Fabric API integrations.
 - The client and server builds export both the mod entry point and the LeviLamina memory operator marker. All 41 imported LeviLamina symbols resolved on each target. These checks cannot establish client stability.
 - ModMenuBE interaction, actual player arrival, bed travel, spawner behaviour with players nearby, TACZ drops, multiplayer exploration and long-running performance remain unverified. The dedicated server checks do not measure client frame times or show visual terrain seams.

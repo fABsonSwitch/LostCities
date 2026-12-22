@@ -40,7 +40,9 @@ def verify(target, folder, loader, dumpbin):
     offset = int.from_bytes(image[60:64], "little")
     assert image[offset:offset+6] == b"PE\x00\x00\x64\x86"
     pack = Path("behavior_packs/LostCities")
-    pack_version = json.loads(files[(pack / "manifest.json").as_posix()])["header"]["version"]
+    pack_manifest = json.loads(files[(pack / "manifest.json").as_posix()])
+    pack_version = pack_manifest["header"]["version"]
+    assert all(module["version"] == pack_version for module in pack_manifest["modules"])
     version = ".".join(map(str, pack_version))
     assert manifest["version"] == version
     assert f'version = "{version}"' in (ROOT / "lip.toml").read_text()

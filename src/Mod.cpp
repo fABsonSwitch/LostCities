@@ -174,8 +174,7 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                 !c.spheres && !c.desert && !c.flood;
     if (wild && !(c.bridges && (p.primaryX || p.primaryZ)) &&
         !(c.railways && mod(z + 2, c.railZSpacing) == 0 && p.key % 100 < c.dungeonChance) &&
-        (!c.scattered ||
-         (!r.catalog.scatter(seed, x, z).candidate && (mod(x, 16) > 2 || highwayAt(c, seed, x, z - 1) != 1))))
+        (!c.scattered || !r.catalog.scatter(seed, x, z, c.deepOcean, &c).candidate))
         return;
     std::array<int, 256> heights;
     for (int i = 0; i < 256; i++)
@@ -191,7 +190,21 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
             c.ground = c.baseY + 6 * c.level;
         }
     }
-    Tile tile;
+    // Scratch storage belongs to this worker. Recursive decoration, if
+    // requested by another mod, must never overwrite a live outer tile.
+    thread_local Tile scratch;
+    thread_local bool busy = false;
+    std::unique_ptr<Tile> nested;
+    if (busy)
+        nested = std::make_unique<Tile>();
+    struct Guard {
+        bool &flag;
+        bool prior;
+        ~Guard() { flag = prior; }
+    } guard{busy, busy};
+    busy = true;
+    Tile &tile = nested ? *nested : scratch;
+    tile.clear();
     r.catalog.generate(tile, c, seed, x, z, heights, p);
     if (tile.bottom > tile.top)
         return;
@@ -209,6 +222,17 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                 auto s = tile.at(u, y, v);
                 if (!s)
                     continue;
+                BlockPos pos(x * 16 + u, y, z * 16 + v);
+                auto const &old = source.getBlock(pos);
+                if ((s == &air && old.isAir()) ||
+                    old.getBlockType().mBlockEntityType != BlockActorType::Undefined)
+                    continue;
+                if (s == &air || s == &water) {
+                    auto const &original = old.getTypeName();
+                    if (original == "minecraft:bedrock" || original == "minecraft:end_portal" ||
+                        original == "minecraft:end_portal_frame" || original == "minecraft:end_gateway")
+                        continue;
+                }
                 auto block = resolve(s, tile.rotation[(y + 64) * 256 + v * 16 + u]);
                 if (!block)
                     continue;
@@ -218,11 +242,7 @@ static void decorate(Runtime const &r, LevelChunk &lc, BlockSource &source, Biom
                     (!c.lighting &&
                      (id == "minecraft:glowstone" || id == "minecraft:torch" || id == "minecraft:lantern")))
                     block = resolve(&air);
-                BlockPos pos(x * 16 + u, y, z * 16 + v);
-                if (!block)
-                    continue;
-                auto const &old = source.getBlock(pos);
-                if (&old == block || old.getBlockType().mBlockEntityType != BlockActorType::Undefined)
+                if (!block || &old == block)
                     continue;
                 if (!source.setBlock(pos, *block, 0, nullptr, BlockChangeContext{}))
                     continue;

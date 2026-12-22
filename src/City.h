@@ -275,39 +275,63 @@ inline float coverage(Settings const &c, Key seed, int x, int z) {
             }
     return std::clamp(factor * c.biomeFactor, 0.f, 1.f);
 }
+#include "Rail.inc"
+#include "Spheres.inc"
 struct Plan {
     float density;
     bool railMirror = false, railBend = false;
+    int railEnd = 0;
     int stationDelta = 0, tracks = 0;
-    int dx, dz, radius, span;
+    Sphere dome;
+    int monoStation = -1;
     Key key;
     bool city, streetX, streetZ, highX, highZ, railX, railZ, hub, monoX, monoZ, primaryX, primaryZ;
     Plan(Settings const &c, Key seed, int x, int z) {
-        span = c.radius * 2 + 10;
-        int rx = divFloor(x + span / 2, span), rz = divFloor(z + span / 2, span);
-        dx = x - rx * span;
-        dz = z - rz * span;
-        auto region = hash(seed, rx, rz);
         key = hash(seed, x, z, 1);
-        radius = c.radius - int(mix(region) % std::max(1, c.radius / 3));
-        auto active = [&](int a, int b) {
-            auto chance = c.spheres ? c.sphereChance * 100. : std::min(10000., c.frequency * 7000);
-            return (a == 0 && b == 0 && c.origin) || hash(seed, a, b) % 10000 < chance;
-        };
-        hub = active(rx, rz);
-        density = c.spheres ? float(hub) : coverage(c, seed, x, z);
-        city = c.spheres ? (hub && (std::abs(dx) * 16 + 8) * (std::abs(dx) * 16 + 8) +
-                                           (std::abs(dz) * 16 + 8) * (std::abs(dz) * 16 + 8) <
-                                       (radius * 16 + 13) * (radius * 16 + 13))
-                         : density > c.threshold / 100.f;
+        hub = monoX = monoZ = false;
+        if (c.spheres) {
+            int phase = c.origin ? 0 : 8;
+            int cx = x - mod(x - phase + 8, 16) + 8, cz = z - mod(z - phase + 8, 16) + 8;
+            dome = activeSphere(c, seed, cx, cz);
+            if (c.minRadius + 1.2f * (c.maxRadius - c.minRadius) >= 120 && !dome.intersects(x, z)) {
+                for (int dx : {-16, 0, 16})
+                    for (int dz : {-16, 0, 16}) {
+                        auto q = activeSphere(c, seed, cx + dx, cz + dz);
+                        if (q.intersects(x, z))
+                            dome = q;
+                    }
+            }
+            hub = dome.intersects(x, z);
+            int centerX = divFloor(dome.x + 8, 16), centerZ = divFloor(dome.z + 8, 16);
+            float distance = float(std::hypot(x - centerX, z - centerZ) * 16.);
+            density = hub && isCenter(c, centerX, centerZ)
+                          ? std::max(0.f, 1.f - distance / radiusAt(c, centerX, centerZ))
+                          : 0.f;
+            city = dome.inside(x, z) && density > c.threshold / 100.f;
+            monoX = monorailAt(c, seed, x, z, true);
+            monoZ = monorailAt(c, seed, x, z, false);
+            if (dome.inside(x, z)) {
+                if (monoX && !dome.inside(x - 1, z))
+                    monoStation = 3;
+                else if (monoX && !dome.inside(x + 1, z))
+                    monoStation = 1;
+                else if (monoZ && !dome.inside(x, z - 1))
+                    monoStation = 0;
+                else if (monoZ && !dome.inside(x, z + 1))
+                    monoStation = 2;
+                monoX = monoZ = false;
+            }
+        } else {
+            density = coverage(c, seed, x, z);
+            city = density > c.threshold / 100.f;
+        }
         auto roads = streetAt(c, seed, x, z);
         streetX = roads.eastWest;
         streetZ = roads.northSouth;
         primaryX = roads.rank == 3 && streetX;
         primaryZ = roads.rank == 3 && streetZ;
-        bool east = active(rx + (dx >= 0 ? 1 : -1), rz), south = active(rx, rz + (dz >= 0 ? 1 : -1));
-        monoX = c.monorail && hub && east && dz == 0;
-        monoZ = c.monorail && hub && south && dx == 0;
+        if (monoStation >= 0)
+            streetX = streetZ = true;
         int highway = highwayAt(c, seed, x, z);
         highX = highway & 1;
         highZ = highway & 2;
@@ -325,6 +349,20 @@ struct Plan {
             tracks = mz == 0 ? 2 : middle ? 1 : 3;
             stationDelta = mx - (middle ? sx : mx <= half ? 0 : 2 * sx);
         }
+        if (c.profile == "rarecities" && (railX || railZ)) {
+            RailReach reach{c, seed};
+            if (railZ) {
+                int north = z - mod(z + 1, sz);
+                if (!reach.branch(x, north) || (!railX && !reach.branch(x, north + sz)))
+                    railX = railZ = railBend = false;
+            } else {
+                unsigned exits = reach.station(x - stationDelta, z, tracks);
+                if (!exits || (stationDelta < 0 && !(exits & 1)) || (stationDelta > 0 && !(exits & 2)))
+                    railX = false;
+                else if (!stationDelta && exits != 3)
+                    railEnd = exits == 1 ? -1 : 1;
+            }
+        }
         streetX |= highX || railX;
         streetZ |= highZ || railZ;
     }
@@ -332,7 +370,7 @@ struct Plan {
 inline bool buildingLot(Settings const &c, Key seed, int x, int z, Plan const &p) {
     if (!p.city || p.streetX || p.streetZ || !c.building)
         return false;
-    if (c.spheres && std::hypot(p.dx, p.dz) > .7 * (p.radius + 1))
+    if (c.spheres && std::hypot(x * 16 + 8 - p.dome.x, z * 16 + 8 - p.dome.z) > .7 * p.dome.radius)
         return false;
     bool border = c.large && p.density < .4f;
     Key lot = hash(seed, x - mod(x, c.spacing) + 1, z - mod(z, c.spacing) + 1, 9);
@@ -348,6 +386,18 @@ struct Tile {
     string const *observe = nullptr;
     int match = -65;
     int bottom = 320, top = -65;
+    void clear() {
+        if (bottom <= top) {
+            auto lo = (bottom + 64) * 256, hi = (top + 65) * 256;
+            std::fill(cells.begin() + lo, cells.begin() + hi, nullptr);
+            std::fill(bars.begin() + lo, bars.begin() + hi, 0);
+            std::fill(rotation.begin() + lo, rotation.begin() + hi, 0);
+        }
+        railDungeon = false;
+        observe = nullptr;
+        match = top = -65;
+        bottom = 320;
+    }
     void put(int x, int y, int z, string const &s, int turns = 0, bool damageable = false) {
         if (y < -64 || y >= 320 || x < 0 || x >= 16 || z < 0 || z >= 16)
             return;
@@ -406,40 +456,95 @@ struct Catalog {
         for (auto const &v : obj.at("palette"))
             p[(unsigned char)v.at("char").get_ref<string const &>()[0]] = &v;
     }
-    // All four chunks of an oil platform must agree on one origin.
-    // Use floor division so negative coordinates select the same area.
     struct Scatter {
-        int u, v;
-        Key key;
-        bool candidate;
+        int u = 0, v = 0;
+        Key key = 0;
+        bool candidate = false;
+        string name;
+        int relief = 0, turn = 0;
     };
-    Scatter scatter(Key seed, int x, int z) const {
+    Scatter scatter(Key seed, int x, int z, bool ocean = false, Settings const *settings = nullptr) const {
         auto const &rules = data.at("worldstyles").at("standard").at("scattered");
         int width = rules.at("areasize");
-        Key key = hash(seed, divFloor(x, width), divFloor(z, width), 25);
-        int u = mod(x, width) - int((key >> 16) % (width - 1)),
-            v = mod(z, width) - int((key >> 32) % (width - 1));
-        return {u, v, mix(key),
-                u >= 0 && u <= 1 && v >= 0 && v <= 1 &&
-                    key % 10000 < rules.at("chance").get<double>() * 10000};
+        int ax = divFloor(x + 2000000, width), az = divFloor(z + 2000000, width);
+        int ox = ax * width - 2000000, oz = az * width - 2000000;
+        Key key = seed + Key(ax) * 5564338337ULL + Key(az) * 25564337621ULL;
+        BuildingRandom random(key, 0, 0);
+        if (random.chance() >= rules.at("chance").get<float>())
+            return {};
+        int total = rules.at("weightnone");
+        auto const &list = rules.at("list");
+        for (auto const &row : list)
+            if (ocean == (row.at("name") == "oilrig"))
+                total += row.at("weight").get<int>();
+        int choice = random.bound(total);
+        for (auto const &row : list) {
+            if (ocean != (row.at("name") == "oilrig"))
+                continue;
+            int weight = row.at("weight");
+            if (choice > weight) {
+                choice -= weight;
+                continue;
+            }
+            string name = row.at("name");
+            int relief = row.at("maxheightdiff");
+            if (!row.value("nearhighway", false)) {
+                int size = ocean ? 2 : 1;
+                int u = x - ox - random.bound(width - size + 1), v = z - oz - random.bound(width - size + 1);
+                return {u, v, key, u >= 0 && v >= 0 && u < size && v < size, name, relief};
+            }
+            if (!settings || !settings->highways)
+                return {};
+            auto const &c = *settings;
+            constexpr int dx[] = {0, 1, 0, -1}, dz[] = {-1, 0, 1, 0};
+            bool near = false;
+            for (int d = 0; d < 4; d++)
+                if (highwayAt(c, seed, x + dx[d], z + dz[d]) & (d % 2 ? 2 : 1))
+                    near = true;
+            if (!near)
+                return {};
+            int length = name == "highway_restaurant" ? 2 : 1;
+            struct Site {
+                int x, z, dir;
+            };
+            std::vector<Site> sites;
+            for (int d = 0; d < 4; d++)
+                for (int a = ox; a <= ox + width - (d % 2 ? 1 : length); a++)
+                    for (int b = oz; b <= oz + width - (d % 2 ? length : 1); b++) {
+                        bool valid = true;
+                        for (int n = 0; n < length; n++) {
+                            int px = a + (d % 2 ? 0 : n), pz = b + (d % 2 ? n : 0);
+                            if (!(highwayAt(c, seed, px + dx[d], pz + dz[d]) & (d % 2 ? 2 : 1))) {
+                                valid = false;
+                                break;
+                            }
+                            Plan q(c, seed, px, pz);
+                            if (q.city || q.railX || q.railZ || q.highX || q.highZ) {
+                                valid = false;
+                                break;
+                            }
+                        }
+                        if (valid)
+                            sites.push_back({a, b, d});
+                    }
+            if (sites.empty())
+                return {};
+            auto [a, b, d] = sites[random.bound(int(sites.size()))];
+            int n = d % 2 ? z - b : x - a;
+            if (n < 0 || n >= length || (d % 2 ? x != a : z != b))
+                return {};
+            if (d >= 2)
+                n = length - 1 - n;
+            if (n)
+                name += "_parking";
+            return {n, 0, key, true, name, relief, d};
+        }
+        return {};
     }
     string scattered(Scatter const &site, bool ocean, int relief) const {
-        if (!site.candidate || (!ocean && (site.u || site.v)))
+        if (!site.candidate || ocean != (site.name == "oilrig") || relief > site.relief)
             return {};
-        auto const &rules = data.at("worldstyles").at("standard").at("scattered");
-        int total = rules.at("weightnone");
-        string selected;
-        Key key = site.key;
-        for (auto const &entry : rules.at("list")) {
-            if (entry.value("nearhighway", false) || relief > entry.at("maxheightdiff") ||
-                ocean != (entry.at("name") == "oilrig"))
-                continue;
-            int weight = entry.at("weight");
-            total += weight;
-            if ((key = mix(key + 1)) % total < weight)
-                selected = entry.at("name");
-        }
-        return selected;
+        return site.name;
     }
     // Select from the source city's factor tables using a stable per-lot stream.
     string select(string const &kind, Key key, int spacing = 0, bool border = false) const {
@@ -511,12 +616,53 @@ struct Catalog {
             merge(p, data.at("palettes").at(part.at("refpalette").get<string>()));
         if (part.contains("palette"))
             merge(p, part.at("palette"));
+        // Decode each symbol once per stamp, after merging local overrides.
+        // Keep the same one random draw per voxel, including transparent cells.
+        struct Symbol {
+            bool seen = false, damaged = false;
+            string const *fixed = nullptr;
+            int weights = -1;
+        };
+        std::array<Symbol, 256> symbols{};
+        std::vector<std::array<string const *, 128>> variants;
+        auto decode = [&](unsigned char ch) -> Symbol & {
+            auto &symbol = symbols[ch];
+            if (symbol.seen)
+                return symbol;
+            symbol.seen = true;
+            auto entry = p[ch];
+            if (!entry)
+                return symbol;
+            symbol.damaged = entry->contains("damaged");
+            if (entry->contains("frompalette"))
+                entry = p[(unsigned char)entry->at("frompalette").get_ref<string const &>()[0]];
+            if (!entry)
+                return symbol;
+            if (entry->contains("variant"))
+                entry = &data.at("variants").at(entry->at("variant").get_ref<string const &>());
+            if (entry->contains("blocks")) {
+                symbol.weights = int(variants.size());
+                auto &weights = variants.emplace_back();
+                int offset = 0;
+                for (auto const &block : entry->at("blocks")) {
+                    int count = block.at("random");
+                    auto ptr =
+                        block.contains("block") ? &block.at("block").get_ref<string const &>() : nullptr;
+                    for (int i = 0; i < count && offset < 128; i++)
+                        weights[offset++] = ptr;
+                }
+            } else if (entry->contains("block"))
+                symbol.fixed = &entry->at("block").get_ref<string const &>();
+            return symbol;
+        };
         for (auto const &layer : part.at("slices")) {
             int z = 0;
             for (auto const &row : layer) {
                 int x = 0;
                 for (unsigned char ch : row.get_ref<string const &>()) {
-                    auto s = resolve(p, ch, k = mix(k + 1));
+                    auto const &symbol = decode(ch);
+                    k = mix(k + 1);
+                    auto s = symbol.weights < 0 ? symbol.fixed : variants[symbol.weights][k % 128];
                     if (ch == '4' && s && *s == "minecraft:spawner")
                         s = &hardSpawner;
                     // Java template spaces are transparent overlays. Hard air explicitly clears terrain.
@@ -551,7 +697,7 @@ struct Catalog {
                             u = 15 - v;
                             v = old;
                         }
-                        t.put(u, y, v, *s, turns, p[ch] && p[ch]->contains("damaged"));
+                        t.put(u, y, v, *s, turns, symbol.damaged);
                     }
                     ++x;
                 }
@@ -561,8 +707,14 @@ struct Catalog {
         }
         return y;
     }
-    string building(Tile &t, Settings const &c, Key seed, int x, int z, Key k,
-                    string const &forced = {}) const {
+    struct Layout {
+        string name;
+        Key key;
+        int floors, down;
+        float cutoff;
+        bool ruined;
+    };
+    Layout layout(Settings const &c, Key seed, int x, int z, Key k, string const &forced = {}) const {
         int a = mod(x, c.spacing) - 1, b = mod(z, c.spacing) - 1;
         Key group = hash(seed, x - a, z - b, 9);
         string name = select("buildings", k, 0, c.border);
@@ -588,9 +740,6 @@ struct Catalog {
         if (!forced.empty())
             name = forced;
         auto const &def = data.at("buildings").at(name);
-        auto pal = base(k, c.desertPalette, false, c.border);
-        if (def.contains("palette"))
-            merge(pal, def.at("palette"));
         BuildingRandom random(seed, x, z);
         float density = coverage(c, seed, x, z);
         int spread = int(c.floorLow + (density + .1f) * (c.floorHigh - c.floorLow));
@@ -607,27 +756,73 @@ struct Catalog {
             down = 0;
         float cutoff = (c.ruinLow + (c.ruinHigh - c.ruinLow) * random.chance()) / 100.f;
         bool ruined = random.chance() < c.ruins / 100.f;
+        return {name, k, floors, down, cutoff, ruined};
+    }
+    string floorPart(Layout const &lot, int f, Json const &rules) const {
+        auto floors = lot.floors;
+        auto matches = [&](Json const &v) {
+            if (v.value("top", false) != (f == floors) || v.value("floor", f) != f ||
+                v.value("cellar", f < 0) != (f < 0) || v.value("ground", f == 0) != (f == 0))
+                return false;
+            if (v.contains("range")) {
+                auto r = v.at("range").get<string>();
+                return f >= std::stoi(r) && f <= std::stoi(r.substr(r.find(',') + 1));
+            }
+            return true;
+        };
+        std::vector<Json const *> candidates;
+        for (auto const &v : rules)
+            if (matches(v))
+                candidates.push_back(&v);
+        if (candidates.empty())
+            return {};
+        return candidates[mix(lot.key + f) % candidates.size()]->at("part").get<string>();
+    }
+    bool connectable(string const &part) const {
+        if (part.empty())
+            return false;
+        auto const &def = data.at("parts").at(part);
+        if (def.contains("meta"))
+            for (auto const &entry : def.at("meta"))
+                if (entry.value("key", "") == "dontconnect" && entry.value("boolean", false))
+                    return false;
+        return true;
+    }
+    string building(Tile &t, Settings const &c, Key seed, int x, int z, Key k, string const &forced = {},
+                    std::array<int, 256> const *heights = nullptr) const {
+        auto lot = layout(c, seed, x, z, k, forced);
+        auto const &name = lot.name;
+        k = lot.key;
+        auto const &def = data.at("buildings").at(name);
+        auto pal = base(k, c.desertPalette, false, c.border);
+        if (def.contains("palette"))
+            merge(pal, def.at("palette"));
+        auto floors = lot.floors, down = lot.down;
+        std::array<Layout, 4> adjacent{};
+        std::array<int, 4> levels{};
+        std::array<bool, 4> outside{};
+        constexpr int dx[] = {0, 1, 0, -1}, dz[] = {-1, 0, 1, 0}, edges[] = {8, 143, 248, 128};
+        if (c.doorChance && forced.empty())
+            for (int side = 0; side < 4; side++) {
+                int nx = x + dx[side], nz = z + dz[side];
+                Plan q(c, seed, nx, nz);
+                if (!q.city)
+                    continue;
+                auto settings = c;
+                settings.border = c.large && q.density < .4f;
+                levels[side] = (q.highX || q.highZ || q.railX || q.railZ) ? 0
+                               : heights ? c.terrainLevel((*heights)[edges[side]])
+                                         : c.level;
+                settings.level = levels[side];
+                settings.ground = c.baseY + 6 * settings.level;
+                if (buildingLot(settings, seed, nx, nz, q))
+                    adjacent[side] = layout(settings, seed, nx, nz, q.key);
+                else
+                    outside[side] = true;
+            }
         int y = c.ground - down * 6;
         for (int f = -down; f <= floors; ++f) {
-            if (f == floors && ruined)
-                break;
-            auto matches = [&](Json const &v) {
-                if (v.value("top", false) != (f == floors) || v.value("floor", f) != f ||
-                    v.value("cellar", f < 0) != (f < 0) || v.value("ground", f == 0) != (f == 0))
-                    return false;
-                if (v.contains("range")) {
-                    auto r = v.at("range").get<string>();
-                    return f >= std::stoi(r) && f <= std::stoi(r.substr(r.find(',') + 1));
-                }
-                return true;
-            };
-            auto choose = [&](Json const &rules) {
-                std::vector<string> candidates;
-                for (auto const &v : rules)
-                    if (matches(v))
-                        candidates.push_back(v.at("part"));
-                return candidates.empty() ? string{} : candidates[mix(k + f) % candidates.size()];
-            };
+            auto choose = [&](Json const &rules) { return floorPart(lot, f, rules); };
             auto part = choose(def.at("parts"));
             if (part.empty()) {
                 if (f < 0)
@@ -641,18 +836,40 @@ struct Catalog {
                 if (!extra.empty())
                     stamp(t, pal, extra, start, k + f);
             }
-            if (f == 0 && forced.empty()) {
-                int exits = 0;
+            // The positive-side lot owns a shared wall roll. Either chunk can
+            // be decorated first, without consulting or modifying its neighbour.
+            if (f < floors && c.doorChance && forced.empty() && connectable(part)) {
                 for (int side = 0; side < 4; side++) {
-                    if (random.chance() >= c.doorChance / 100.f && (side < 3 || exits))
+                    int global = f + c.level, other = global - levels[side];
+                    auto const &neighbour = adjacent[side];
+                    bool door = outside[side] && !f && !other;
+                    if (!neighbour.name.empty()) {
+                        if (other < -neighbour.down || other > neighbour.floors || neighbour.key == k)
+                            continue;
+                        if (other == neighbour.floors)
+                            door = true;
+                        else if (!connectable(floorPart(neighbour, other,
+                                                        data.at("buildings").at(neighbour.name).at("parts"))))
+                            continue;
+                    } else if (!door)
                         continue;
-                    ++exits;
-                    for (int i = 7; i <= 8; ++i)
-                        for (int j = 1; j <= 2; ++j)
-                            for (int d = 0; d < 3; d++) {
-                                int edge = (side >= 2) ? 15 - d : d;
-                                t.put(side % 2 ? edge : i, start + j, side % 2 ? i : edge, air);
-                            }
+                    auto roll = hash(seed, x + (side == 1), z + (side == 2), 200 + 2 * global + (side % 2));
+                    if (roll % 100 >= c.doorChance)
+                        continue;
+                    auto filler = resolve(pal, (unsigned char)def.value("filler", "#")[0], roll);
+                    if (!filler || *filler == "minecraft:air")
+                        filler = &brick;
+                    static const string lower[] = {"wooden_door@1", "wooden_door@2", "wooden_door@3",
+                                                   "wooden_door@0"};
+                    static const string upper[] = {"wooden_door@8", "wooden_door@9"};
+                    for (int i = 6; i <= 9; i++)
+                        for (int j = 0; j <= 3; j++) {
+                            int edge = (side == 1 || side == 2) ? 15 : 0;
+                            auto state = filler;
+                            if (i >= 7 && i <= 8 && j > 0 && j < 3)
+                                state = !door ? &air : j == 1 ? &lower[side] : &upper[(i - 7) ^ (side >= 2)];
+                            t.put(side % 2 ? edge : i, start + j, side % 2 ? i : edge, *state);
+                        }
                 }
             }
             // The common style enables the rubble tag. Place hanging columns only
@@ -681,21 +898,37 @@ struct Catalog {
             if (c.lighting && c.profile == "safe")
                 t.put(6, start, 6, lamp);
         }
-        if (ruined) {
+        if (lot.ruined) {
             int top = t.top;
+            auto const &field = ruinField(seed);
+            int baseheight = int(c.ground + 1 + lot.cutoff * floors * 6.f);
+            static const string bars = "iron_bars";
             for (int u = 0; u < 16; u++)
                 for (int v = 0; v < 16; v++) {
-                    int cut =
-                        c.ground + std::max(1, int(floors * 6 * cutoff) + int(hash(k, u, v, 97) % 5) - 2);
-                    for (int h = cut; h <= top; h++)
-                        if (auto state = t.at(u, h, v); state && *state != air) {
-                            static const string bars = "iron_bars";
-                            t.put(u, h, v,
-                                  (h == cut && t.bars[(h + 64) * 256 + v * 16 + u] &&
-                                   hash(k, u, v, 99) % 3 == 0)
-                                      ? bars
-                                      : air);
-                        }
+                    int cut = std::max(-63, baseheight + field.cut(x, z, u, v));
+                    int foliage =
+                        c.foliage && !c.desert ? field.growth(x, z, u, v, c.profile == "ancient" ? 2 : 6) : 0;
+                    auto debris =
+                        c.debris && def.contains("rubble")
+                            ? resolve(pal, (unsigned char)def.at("rubble").get_ref<string const &>()[0],
+                                      mix(k + u * 16 + v))
+                            : nullptr;
+                    for (int h = cut; h <= top; h++) {
+                        auto below = t.at(u, h - 1, v);
+                        bool support = below && *below != air && *below != water && *below != "minecraft:air";
+                        auto roll = hash(seed, x * 16 + u, z * 16 + v, h + 64);
+                        if (support && debris && *below != bars && roll % 5 == 0) {
+                            t.put(u, h, v, *debris);
+                            debris = nullptr;
+                        } else if (support && (*below == bars || t.bars[(h + 64) * 256 + v * 16 + u]) &&
+                                   mix(roll) % 5 == 0)
+                            t.put(u, h, v, bars);
+                        else if (foliage > 0 && support) {
+                            t.put(u, h, v, leaves);
+                            --foliage;
+                        } else
+                            t.put(u, h, v, c.flood && h <= 89 ? water : air);
+                    }
                 }
         }
         return name;
