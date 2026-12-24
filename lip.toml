@@ -1,6 +1,6 @@
 format = 4
 id = "github.com/fABsonSwitch/LostCities"
-version = "1.0.0"
+version = "1.0.1"
 
 [info]
 name = "fABs Lost Cities"
@@ -18,7 +18,7 @@ preserve = ["mods/LostCities/config/"]
 
 [[variants."".assets]]
 type = "mcmod"
-urls = ["https://{{id}}/releases/download/v{{version}}/fABs-LostCities-Client-x64-Windows.zip"]
+urls = ["https://{{id}}/releases/download/v1.0.0/fABs-LostCities-Client-x64-Windows.zip"]
 
 [[variants.""]]
 side = "server"
@@ -30,4 +30,4 @@ preserve = ["mods/LostCities/config/"]
 
 [[variants."".assets]]
 type = "mcmod"
-urls = ["https://{{id}}/releases/download/v{{version}}/fABs-LostCities-Server-x64-Windows.zip"]
+urls = ["https://{{id}}/releases/download/v1.0.0/fABs-LostCities-Server-x64-Windows.zip"]
