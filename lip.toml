@@ -3,7 +3,7 @@ id = "github.com/fABsonSwitch/LostCities"
 version = "1.0.0"
 
 [info]
-name = "fABs LostCities"
+name = "fABs Lost Cities"
 description = "Explore abandoned high-rises, overgrown streets and underground stations in the Bedrock Overworld."
 tags = ["adventure", "worldgen"]
 logo = "https://raw.githubusercontent.com/fABsonSwitch/LostCities/main/icon.png"
